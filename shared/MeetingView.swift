@@ -10,7 +10,7 @@ struct MeetingView: View {
     let runtime: String
     var beforeRecording: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    private let palette = Palette()
     @State private var title = ""
     @State private var kind = "current"
     @State private var expandedTranscript = false
@@ -19,9 +19,6 @@ struct MeetingView: View {
     #if os(iOS)
     @State private var chooseVideo = false
     @State private var video: PhotosPickerItem?
-    private var palette: Palette { .concrete }
-    #else
-    private var palette: Palette { .forScheme(scheme) }
     #endif
     @State private var chooseAudio = false
     @State private var fileError = ""
@@ -91,7 +88,7 @@ struct MeetingView: View {
             }.scrollDismissesKeyboard(.interactively)
         }
         .foregroundStyle(palette.ink).tint(palette.accent)
-        .background(Concrete(palette: palette).ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
         .onChange(of: library.selectedID) { _ in expandedTranscript = false; naming = false }
         #if os(macOS)
         .frame(width: 580, height: 700)

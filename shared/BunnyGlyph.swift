@@ -4,7 +4,7 @@ import SwiftUI
 struct BunnyGlyph: View {
     var lit = true
     var headTilt: Double = 0
-    private let ink = Color(red: 0.11, green: 0.11, blue: 0.10)
+    var ink = Color(red: 0.11, green: 0.11, blue: 0.10)
     private let accent = Color(red: 0.36, green: 0.49, blue: 0.27)
     private let moss = Color(red: 0.27, green: 0.37, blue: 0.21)
     private let sage = Color(red: 0.55, green: 0.58, blue: 0.40)

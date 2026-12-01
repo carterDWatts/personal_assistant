@@ -28,28 +28,6 @@ struct ThinkingDots: View {
     }
 }
 
-struct VoicePresence: View {
-    let level: Double
-    let moving: Bool
-    let palette: Palette
-    var compact = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        let unit: CGFloat = compact ? 0.4 : 1
-        TimelineView(.animation(minimumInterval: 0.05, paused: reduceMotion || !moving)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 8 * unit) {
-                ForEach(0..<5) { index in
-                    let center = 1 - abs(Double(index) - 2) / 3
-                    let breath = moving && !reduceMotion ? (sin(time * 2 + Double(index) * 0.6) + 1) * 5 : 0
-                    Rectangle().fill(palette.accent.opacity(0.65 + center * 0.3))
-                        .frame(width: 14 * unit, height: (22 + center * 38 + min(1, level) * center * 45 + breath) * unit)
-                }
-            }.frame(width: 160 * unit, height: 116 * unit)
-        }.accessibilityHidden(true)
-    }
-}
-
 struct DayMarker: View {
     let date: Date
     let palette: Palette
@@ -75,7 +53,6 @@ struct MessageRow: View, Equatable {
                     .font(.body).lineSpacing(3).foregroundStyle(palette.ink)
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .background(palette.bubble, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line, lineWidth: 0.7))
                     .contextMenu {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
                             if message.reference != nil { Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply?() } }
@@ -104,35 +81,77 @@ struct Composer: View {
     @ObservedObject var chat: Chat
     let palette: Palette
     @FocusState private var focused: Bool
-    private var canSend: Bool { chat.connected && !chat.busy && (!chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.pendingImages.isEmpty) }
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            ImageAttachmentPicker(images: $chat.pendingImages, error: $chat.imageError).disabled(chat.busy)
 
-            if !chat.voice {
-                Button { focused = false; chat.toggleVoice() } label: { Image(systemName: "mic") }
-                    .buttonStyle(SquareButton(palette: palette)).disabled(!chat.connected).accessibilityLabel("Talk instead of typing")
-            }
+    private var hasDraft: Bool {
+        !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.pendingImages.isEmpty
+    }
+    private var modelName: String {
+        chat.models.first(where: { $0.id == chat.selectedModel })?.name ?? "Model"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PendingImageStrip(images: $chat.pendingImages, error: chat.imageError)
             Text(chat.draft.isEmpty ? " " : chat.draft + " ")
                 .font(.body).lineLimit(1...6).fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).hidden()
                 .overlay(alignment: .topLeading) {
                     TextEditor(text: $chat.draft).font(.body).foregroundStyle(palette.ink)
-                        .scrollContentBackground(.hidden).focused($focused).tint(palette.accent)
+                        .scrollContentBackground(.hidden).focused($focused)
                         .accessibilityLabel("Message")
-                    if chat.draft.isEmpty { Text("Reply").font(.body).foregroundStyle(palette.muted).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false) }
+                    .overlay(alignment: .topLeading) {
+                        if chat.draft.isEmpty {
+                            Text("Message \(AssistantIdentity.name)…").foregroundStyle(palette.muted)
+                                .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
+                        }
+                    }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 11)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? palette.accent.opacity(0.6) : palette.line, lineWidth: 1))
-            if chat.busy {
-                Button { chat.stop() } label: { Image(systemName: "stop.fill") }
-                    .buttonStyle(SquareButton(palette: palette)).accessibilityLabel("Stop reply")
-            } else {
-                Button { focused = false; chat.send() } label: { Image(systemName: "arrow.up") }
-                    .buttonStyle(SquareButton(palette: palette, prominent: true)).disabled(!canSend).accessibilityLabel("Send message")
+                .padding(.horizontal, 10)
+            HStack(spacing: 4) {
+                ImageAttachmentPicker(images: $chat.pendingImages, error: $chat.imageError).disabled(chat.busy)
+                Menu {
+                    Picker("Model", selection: $chat.selectedModel) {
+                        Text("Host default").tag("")
+                        ForEach(chat.models) { Text($0.name).tag($0.id) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(modelName).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }.font(.footnote.weight(.medium)).foregroundStyle(palette.muted)
+                        .frame(minHeight: 44)
+                }
+                .disabled(chat.busy || chat.models.isEmpty).accessibilityLabel("Choose model")
+                Spacer()
+                if !chat.voice && (hasDraft || chat.busy) {
+                    Button { focused = false; chat.toggleVoice() } label: {
+                        Image(systemName: "waveform").frame(width: 44, height: 44)
+                    }.disabled(!chat.connected).accessibilityLabel("Talk instead of typing")
+                }
+                if chat.busy {
+                    primaryButton("Stop reply", icon: "stop.fill") { chat.stop() }
+                } else if hasDraft || chat.voice {
+                    primaryButton("Send message", icon: "arrow.up") { focused = false; chat.send() }
+                        .disabled(!chat.connected || !hasDraft)
+                } else {
+                    primaryButton("Talk instead of typing", icon: "waveform") { focused = false; chat.toggleVoice() }
+                        .disabled(!chat.connected)
+                }
             }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
         }
+        .padding(5)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(palette.line, lineWidth: 0.5))
+    }
+
+    private func primaryButton(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.body.weight(.semibold))
+                .foregroundStyle(palette.background).frame(width: 34, height: 34)
+                .background(palette.ink, in: Circle()).frame(width: 44, height: 44)
+        }.accessibilityLabel(label)
     }
 }
 
@@ -186,7 +205,7 @@ struct DayPanel: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Concrete(palette: palette).ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
     }
 }
 
@@ -221,7 +240,7 @@ struct VoiceBar: View {
                     .buttonStyle(SquareButton(palette: palette, prominent: voice.muted))
                     .accessibilityLabel(voice.muted ? "Unmute microphone" : "Mute microphone")
                 Spacer()
-                VoicePresence(level: voice.inputLevel, moving: voice.speaking || chat.busy, palette: palette, compact: true)
+                Mark(palette: palette, thinking: voice.speaking || chat.busy).frame(width: 32, height: 32)
                 Spacer()
                 Button { typing.toggle() } label: { Image(systemName: "keyboard") }
                     .buttonStyle(SquareButton(palette: palette)).accessibilityLabel("Type instead")
@@ -262,20 +281,6 @@ private struct LiveTranscript: View {
             .onChange(of: text) { proxy.scrollTo("transcript-end", anchor: .bottom) }
             .accessibilityLabel("Live transcript")
         }
-    }
-}
-
-/// A breath of olive under the conversation while voice is on, stronger when either side is speaking.
-struct VoiceGlow: View {
-    @ObservedObject var voice: LiveVoice
-    let palette: Palette
-    var body: some View {
-        let strength = 0.28 + (voice.speaking ? 0.3 : 0) + min(1, voice.inputLevel) * 0.35
-        LinearGradient(colors: [palette.accent.opacity(0), palette.accent.opacity(strength)], startPoint: .top, endPoint: .bottom)
-            .frame(height: 260)
-            .animation(.easeOut(duration: 0.25), value: strength)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 
@@ -396,8 +401,7 @@ struct SignInView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Concrete(palette: palette).ignoresSafeArea())
-        .preferredColorScheme(.light)
+        .background(palette.background.ignoresSafeArea())
     }
 
     private func send() async {
@@ -430,16 +434,13 @@ struct ConversationView: View {
     @State private var showMoney = false
     @State private var typing = false
     @Environment(\.scenePhase) private var phase
-    private let palette = Palette.concrete
+    private let palette = Palette()
     private let sample = ProcessInfo.processInfo.arguments.contains("--sample")
 
     var body: some View {
         VStack(spacing: 0) {
             header
             conversation
-                .overlay(alignment: .bottom) {
-                    if chat.voice { VoiceGlow(voice: chat.liveVoice, palette: palette) }
-                }
             PomodoroButton(timer: focusTimer, accent: palette.accent).padding(.horizontal, 20)
             if let error = chat.voiceError {
                 Text(error).font(.caption).foregroundStyle(palette.muted)
@@ -447,10 +448,11 @@ struct ConversationView: View {
                     .padding(.horizontal, 20).padding(.bottom, 6)
             }
             AlarmStatusView(alarms: chat.alarms, retry: chat.syncAlarms)
-            PendingImageStrip(images: $chat.pendingImages, error: chat.imageError)
             if chat.voice {
-                if typing { Composer(chat: chat, palette: palette).padding(.horizontal, 16).padding(.bottom, 10) }
-                VoiceBar(chat: chat, voice: chat.liveVoice, palette: palette, typing: $typing).padding(.horizontal, 16).padding(.bottom, 10)
+                VStack(spacing: 6) {
+                    VoiceBar(chat: chat, voice: chat.liveVoice, palette: palette, typing: $typing)
+                    if typing { Composer(chat: chat, palette: palette) }
+                }.padding(.horizontal, 16).padding(.bottom, 6)
             } else {
                 if chat.busy || !chat.connected {
                     Text(chat.status).font(.caption).foregroundStyle(palette.muted).frame(maxWidth: .infinity, alignment: .leading)
@@ -460,8 +462,8 @@ struct ConversationView: View {
                 Composer(chat: chat, palette: palette).padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: chat.voice)
-        .background(Concrete(palette: palette).equatable().ignoresSafeArea())
+        .onChange(of: chat.voice) { _, active in if !active { typing = false } }
+        .background(palette.background.ignoresSafeArea())
         .tint(palette.accent)
         .sheet(isPresented: $showMoney) {
             MoneyView(palette: palette, load: chat.moneyRequest, connect: {
@@ -494,29 +496,18 @@ struct ConversationView: View {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }
         }
-        .preferredColorScheme(.light)
     }
 
     // Drawn here rather than in the system bar, which wraps items in glass and clips them on iOS 26.
     private var header: some View {
         HStack(spacing: 10) {
             Mark(palette: palette, thinking: chat.busy).frame(width: 24, height: 24)
-            Menu {
-                Picker("Model", selection: $chat.selectedModel) {
-                    Text("Host default").tag("")
-                    ForEach(chat.models) { model in Text(model.name).tag(model.id) }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(AssistantIdentity.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85)
-                    Image(systemName: "chevron.down").font(.caption2)
-                }.foregroundStyle(palette.ink)
-            }.disabled(chat.busy || chat.models.isEmpty).accessibilityLabel("Choose model")
+            Text(AssistantIdentity.name).font(.headline).foregroundStyle(palette.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
             Spacer()
-            Circle().fill(chat.connected ? palette.accent : palette.muted).frame(width: 7, height: 7).accessibilityLabel(chat.status).padding(.trailing, 4)
-            Button { chat.showInbox = true } label: { Image(systemName: "tray") }.buttonStyle(SquareButton(palette: palette, size: 36)).fixedSize().accessibilityLabel("Open inbox")
-            Button { showDay = true } label: { Image(systemName: "calendar") }
-                .buttonStyle(SquareButton(palette: palette, size: 36)).fixedSize().accessibilityLabel("Open calendar")
+            Button { chat.showInbox = true } label: { Image(systemName: "tray").frame(width: 44, height: 44) }.buttonStyle(.plain).fixedSize().accessibilityLabel("Open inbox")
+            Button { showDay = true } label: { Image(systemName: "calendar").frame(width: 44, height: 44) }
+                .buttonStyle(.plain).fixedSize().accessibilityLabel("Open calendar")
             Menu {
                 Button("Clear", systemImage: "eraser") { chat.draft = ""; chat.connect(clear: true) }.disabled(!chat.connected || chat.busy)
                 Button("Money", systemImage: "creditcard") { showMoney = true }
@@ -528,10 +519,11 @@ struct ConversationView: View {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
                 if !chat.connected && !chat.busy { Button("Reconnect", systemImage: "arrow.clockwise") { chat.connect() } }
                 if account.signedIn { Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { account.signOut() } }
-            } label: { Image(systemName: "ellipsis") }
-            .buttonStyle(SquareButton(palette: palette, size: 36)).accessibilityLabel("More options")
+            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+            .buttonStyle(.plain).accessibilityLabel("More options")
         }
-        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
+        .foregroundStyle(palette.ink)
+        .padding(.horizontal, 16).padding(.vertical, 2)
         .background(palette.background.ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
     }
@@ -541,11 +533,7 @@ struct ConversationView: View {
                        focusedMessage: chat.focusedMessage) {
             VStack(alignment: .leading, spacing: 20) {
                 if chat.messages.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("I’m \(AssistantIdentity.name). What’s on your mind?").font(.title2).foregroundStyle(palette.ink)
-                        Text("I keep what matters, on every device, and pick the thread back up wherever you are.")
-                            .font(.callout).foregroundStyle(palette.muted)
-                    }.padding(.top, 60)
+                    ChatWelcome(palette: palette)
                 }
                 ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
                     if index == 0 || !Calendar.current.isDate(chat.messages[index - 1].at, inSameDayAs: message.at) {
@@ -655,10 +643,10 @@ struct TokenForm: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Concrete(palette: palette).ignoresSafeArea())
+            .background(palette.background.ignoresSafeArea())
             .navigationTitle(Service.name(provider)).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }.tint(palette.accent).preferredColorScheme(.light)
+        }.tint(palette.accent)
     }
 }
 
@@ -704,7 +692,7 @@ struct ConnectionsView: View {
             .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear { chat.refreshConnections() }
-        }.tint(palette.accent).preferredColorScheme(.light)
+        }.tint(palette.accent)
     }
 
     private func row(_ name: String, linked: Bool, configured: Bool, key: String, action: @escaping () -> Void) -> some View {

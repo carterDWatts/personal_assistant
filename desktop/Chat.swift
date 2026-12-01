@@ -163,7 +163,6 @@ final class Chat: ObservableObject {
     var spokenDraft: String {
         [voiceTurn.pending, liveVoice.transcript.isEmpty ? nil : liveVoice.transcript].compactMap { $0 }.joined(separator: " ")
     }
-    private(set) var voiceStartIndex = 0
     private var voiceTurn = VoiceTurn()
     private var voiceSubscription: AnyCancellable?
     @Published var runtime = UserDefaults.standard.string(forKey: "runtime") ?? "claude-agent-sdk" {
@@ -508,7 +507,6 @@ final class Chat: ObservableObject {
 
     func toggleVoice() {
         if voice { endVoice(); return }
-        voiceStartIndex = messages.count
         voice = true
         liveVoice.start()
     }

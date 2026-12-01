@@ -13,59 +13,6 @@ enum AssistantIdentity {
     private struct Identity: Decodable { let name: String }
 }
 
-// Concrete as the material, the system's own controls on top of it, and one plant in the corner.
-
-private let voiceInk = Color(red: 0.36, green: 0.49, blue: 0.27)
-
-struct Seeded: RandomNumberGenerator {
-    var state: UInt64
-    init(_ seed: Int) { state = UInt64(seed) &* 6364136223846793005 &+ 1442695040888963407 }
-    mutating func next() -> UInt64 {
-        state ^= state << 13; state ^= state >> 7; state ^= state << 17
-        return state
-    }
-}
-
-// Concrete grain, generated once and tiled.
-private let grainImage: NSImage = {
-    let size = 192
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,
-                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    var rng = SystemRandomNumberGenerator()
-    for y in 0..<size {
-        for x in 0..<size {
-            let v = CGFloat(Int.random(in: 0...255, using: &rng)) / 255
-            rep.setColor(NSColor(deviceRed: v, green: v, blue: v, alpha: 1), atX: x, y: y)
-        }
-    }
-    let image = NSImage(size: NSSize(width: size, height: size))
-    image.addRepresentation(rep)
-    return image
-}()
-
-struct Concrete: View {
-    let palette: Palette
-    var body: some View {
-        ZStack {
-            palette.background
-            Canvas { context, size in
-                var rng = Seeded(31)
-                var stains = context
-                stains.addFilter(.blur(radius: 30))
-                for _ in 0..<30 {
-                    let w = CGFloat.random(in: 80...260, using: &rng), h = CGFloat.random(in: 50...180, using: &rng)
-                    let x = CGFloat.random(in: -40...size.width, using: &rng), y = CGFloat.random(in: -40...size.height, using: &rng)
-                    let dark = Bool.random(using: &rng)
-                    stains.fill(Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h)),
-                                with: .color((dark ? Color.black : Color.white).opacity(dark ? 0.025 : 0.025)))
-                }
-            }
-            Image(nsImage: grainImage).resizable(resizingMode: .tile).opacity(0.045).blendMode(.overlay)
-        }.allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-
 func inlineMarkdown(_ text: String) -> AttributedString {
     (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
 }
@@ -90,25 +37,6 @@ struct ThinkingDots: View {
                     .animation(.easeInOut(duration: 0.7).repeatForever().delay(Double(i) * 0.18), value: on)
             }
         }.padding(.vertical, 8).onAppear { on = true }
-    }
-}
-
-struct VoicePresence: View {
-    let level: Double
-    let moving: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 0.05, paused: reduceMotion || !moving)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 8) {
-                ForEach(0..<5) { index in
-                    let center = 1 - abs(Double(index) - 2) / 3
-                    let breath = moving && !reduceMotion ? (sin(time * 2 + Double(index) * 0.6) + 1) * 5 : 0
-                    Rectangle().fill(voiceInk.opacity(0.65 + center * 0.3))
-                        .frame(width: 14, height: 22 + center * 38 + min(1, level) * center * 45 + breath)
-                }
-            }.frame(width: 160, height: 116)
-        }.accessibilityHidden(true)
     }
 }
 
@@ -138,7 +66,6 @@ struct MessageRow: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(palette.bubble, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line, lineWidth: 0.7))
             }
         } else {
             HStack(alignment: .top, spacing: 12) {
@@ -172,7 +99,9 @@ struct Composer: View {
     @ObservedObject var chat: Chat
     let palette: Palette
     @State private var focused = false
-    private var canSend: Bool { chat.connected && !chat.busy && (!chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.pendingImages.isEmpty) }
+    private var hasDraft: Bool {
+        !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.pendingImages.isEmpty
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let notice = chat.composerNotice {
@@ -189,8 +118,9 @@ struct Composer: View {
                 .accessibilityElement(children: .contain)
             }
             VStack(alignment: .leading, spacing: 8) {
+                PendingImageStrip(images: $chat.pendingImages, error: chat.imageError)
                 Text(chat.draft.isEmpty ? " " : chat.draft + " ")
-                    .font(.system(size: 16)).lineSpacing(4).lineLimit(2...8)
+                    .font(.system(size: 16)).lineSpacing(4).lineLimit(1...8)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).hidden()
                     .overlay {
@@ -198,24 +128,25 @@ struct Composer: View {
                                       error: $chat.imageError, placeholder: "Message \(AssistantIdentity.name)…",
                                       ink: palette.ink, muted: palette.muted, accent: palette.accent)
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 2)
                 HStack(spacing: 12) {
                     ImageAttachmentPicker(images: $chat.pendingImages, error: $chat.imageError).disabled(chat.busy)
                     Spacer()
-                    Text("⌘ Return to send").font(.caption).foregroundStyle(palette.muted)
-                    Button { chat.toggleVoice() } label: {
-                        Image(systemName: chat.voice ? "waveform" : "mic").frame(width: 30, height: 30)
-                    }.buttonStyle(.plain).foregroundStyle(chat.voice ? palette.accent : palette.muted)
-                        .disabled(!chat.connected).help(chat.voice ? "End voice conversation" : "Talk")
-                    Button { if chat.busy && chat.connected { chat.stop() } else { chat.send() } } label: {
-                        Image(systemName: chat.busy && chat.connected ? "stop.fill" : "arrow.up")
-                            .font(.system(size: 14, weight: .semibold)).frame(width: 34, height: 34)
-                            .foregroundStyle(canSend || chat.busy && chat.connected ? Color.white : palette.muted)
-                            .background(canSend || chat.busy && chat.connected ? palette.accent : palette.line, in: Circle())
-                    }.buttonStyle(.plain).disabled(!canSend && !(chat.busy && chat.connected))
+                    if !chat.voice && (hasDraft || chat.busy) {
+                        Button { chat.toggleVoice() } label: { Image(systemName: "waveform").frame(width: 32, height: 32) }
+                            .buttonStyle(.plain).disabled(!chat.connected).help("Start voice conversation")
+                    }
+                    if chat.busy || hasDraft || chat.voice {
+                        actionButton(chat.busy ? "stop.fill" : "arrow.up",
+                                     label: chat.busy ? "Stop reply" : "Send message") {
+                            if chat.busy { chat.stop() } else { chat.send() }
+                        }
+                        .disabled(!chat.connected || (!chat.busy && !hasDraft))
                         .keyboardShortcut(.return, modifiers: .command)
-                        .accessibilityLabel(chat.busy && chat.connected ? "Stop reply" : "Send message")
-                        .help(chat.composerNotice ?? "Send message (⌘Return)")
+                    } else {
+                        actionButton("waveform", label: "Start voice conversation") { chat.toggleVoice() }
+                            .disabled(!chat.connected)
+                    }
                 }
             }
             .padding(16)
@@ -224,6 +155,14 @@ struct Composer: View {
         }
         .onAppear { focused = true }
         .onChange(of: chat.connected) { if $0 { focused = true } }
+    }
+
+    private func actionButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.body.weight(.semibold))
+                .foregroundStyle(palette.background).frame(width: 34, height: 34)
+                .background(palette.ink, in: Circle())
+        }.buttonStyle(.plain).accessibilityLabel(label).help(label)
     }
 }
 
@@ -432,65 +371,29 @@ struct SettingsPopover: View {
         if chat.liveVoice.speaking { return "Speaking" }
         return chat.busy ? "Thinking" : "Listening"
     }
-    private var messages: [ChatMessage] { Array(chat.messages.dropFirst(chat.voiceStartIndex)) }
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(AssistantIdentity.name).font(.headline).foregroundStyle(palette.ink)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Mark(palette: palette, thinking: chat.busy || chat.liveVoice.speaking)
+                    .frame(width: 26, height: 26)
+                Text(title).font(.subheadline.weight(.medium))
                 Spacer()
-                Button { chat.endVoice() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).accessibilityLabel("End voice conversation")
-            }.padding(14)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if messages.isEmpty {
-                            VStack(spacing: 6) {
-                                VoicePresence(level: chat.liveVoice.inputLevel, moving: false).scaleEffect(0.5).frame(height: 72)
-                                Text("Listening.").font(.title3).foregroundStyle(palette.ink)
-                            }.frame(maxWidth: .infinity).padding(.top, 8)
-                        }
-                        ForEach(messages) { message in
-                            HStack {
-                                if message.role == "user" { Spacer(minLength: 46) }
-                                Group {
-                                    if message.text.isEmpty && message.images.isEmpty && message.emailDrafts.isEmpty { ThinkingDots(color: palette.accent) }
-                                    else { Text(inlineMarkdown(message.text)) }
-                                }
-                                .font(.body).lineSpacing(4).foregroundStyle(palette.ink).textSelection(.enabled)
-                                .padding(message.role == "user" ? 10 : 0)
-                                .background(message.role == "user" ? palette.bubble : .clear)
-                                .overlay(Rectangle().stroke(message.role == "user" ? palette.line : .clear, lineWidth: 1))
-                                if message.role != "user" { Spacer(minLength: 12) }
-                            }
-                        }
-                        if chat.connectionPrompt != nil { ChatConnectionPrompt(chat: chat) }
-                        Color.clear.frame(height: 1).id("voice-bottom")
-                    }.padding(.horizontal, 18).padding(.bottom, 12)
-                }
-                .onChange(of: chat.messages.last?.text) { _ in proxy.scrollTo("voice-bottom", anchor: .bottom) }
-                .onChange(of: chat.focusedMessage) { if let id = chat.focusedMessage { proxy.scrollTo(id, anchor: .bottom) } }
-                .onChange(of: chat.messages.count) { _ in proxy.scrollTo("voice-bottom", anchor: .bottom) }
+                Button { chat.endVoice() } label: { Image(systemName: "xmark").frame(width: 28, height: 28) }
+                    .buttonStyle(.plain).accessibilityLabel("End voice conversation").help("End voice conversation")
             }
-            VStack(spacing: 10) {
+            if !chat.spokenDraft.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: 0) {
-                            Text(chat.spokenDraft).font(.body).italic().lineSpacing(4).foregroundStyle(palette.ink)
-                                .multilineTextAlignment(.center).textSelection(.enabled).frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(chat.spokenDraft).font(.body).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             Color.clear.frame(height: 1).id("live-words")
                         }
-                    }.frame(height: 44)
-                        .onChange(of: chat.spokenDraft) { _ in proxy.scrollTo("live-words", anchor: .bottom) }
-                }
-                HStack(spacing: 10) {
-                    Image(systemName: chat.liveVoice.speaking ? "waveform" : "mic.fill").foregroundStyle(palette.accent)
-                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(palette.ink)
-                    Spacer()
-                    Button("Done") { chat.endVoice() }.buttonStyle(.bordered)
-                }
-            }.padding(.horizontal, 18).padding(.vertical, 12)
-                .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
-        }.frame(width: 360, height: 350).background(palette.surface)
+                    }.frame(maxHeight: 76)
+                    .onChange(of: chat.spokenDraft) { _ in proxy.scrollTo("live-words", anchor: .bottom) }
+                }.accessibilityLabel("Live transcript")
+            }
+        }.foregroundStyle(palette.ink).padding(.horizontal, 14).padding(.vertical, 8)
     }
 }
 
@@ -503,8 +406,7 @@ struct SettingsPopover: View {
     @State private var showImport = false
     @State private var showMeetings = false
     @State private var showMoney = false
-    @Environment(\.colorScheme) private var scheme
-    private var palette: Palette { Palette.forScheme(scheme) }
+    private let palette = Palette()
     private let column: CGFloat = 680
 
     var body: some View {
@@ -514,7 +416,7 @@ struct SettingsPopover: View {
                 DayPanel(chat: chat, palette: palette).frame(minWidth: 220, idealWidth: 260, maxWidth: 340, maxHeight: .infinity)
             }
         }
-        .background(Concrete(palette: palette))
+        .background(palette.background)
         .frame(minWidth: 860, minHeight: 580)
         .navigationTitle(AssistantIdentity.name)
         .task {
@@ -531,38 +433,31 @@ struct SettingsPopover: View {
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                HStack(spacing: 6) {
-                    Circle().fill(chat.connected ? palette.accent : Color.secondary.opacity(0.5)).frame(width: 7, height: 7)
-                    Text(chat.status).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 160).help(chat.status)
-                    if !chat.connected && !chat.busy { Button("Reconnect") { chat.connect() }.controlSize(.small) }
+                Button { chat.showInbox = true } label: { Label("Inbox", systemImage: "tray") }
+                    .help("Open inbox")
+                Menu {
+                    Button("Connections", systemImage: "link") { showConnections = true }
+                    Button("Money", systemImage: "creditcard") { showMoney = true }
+                    Button("Focus timer", systemImage: "timer") { focusTimer.refresh(); focusTimer.presented = true }
+                    Button("Recordings", systemImage: "waveform") { showMeetings = true }
+                    Button("Import context", systemImage: "tray.and.arrow.down") { showImport = true }
+                    Divider()
+                    Button("Clear chat", systemImage: "eraser") { chat.draft = ""; chat.connect(clear: true) }
+                        .disabled(!chat.connected || chat.busy)
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                } label: {
+                    Label("More options", systemImage: "ellipsis.circle")
                 }
-                Button { chat.showInbox = true } label: { Image(systemName: "tray") }.help("Inbox")
-                    .sheet(isPresented: $chat.showInbox) { MessageInbox(palette: palette, request: chat.inboxRequest, open: chat.openInbox).frame(minWidth: 480, minHeight: 500) }
-                Button { showConnections.toggle() } label: { Image(systemName: "link") }
-                    .help("Connections")
-                    .popover(isPresented: $showConnections) { ConnectionsView(chat: chat) }
-                Button { showMoney = true } label: { Image(systemName: "creditcard") }.help("Money")
-                Button { focusTimer.refresh(); focusTimer.presented = true } label: { Image(systemName: "timer") }.help("Focus timer")
-                Button { showMeetings = true } label: { Image(systemName: "waveform") }
-                    .help("Import a recorded conversation")
-                Button { showImport = true } label: { Image(systemName: "tray.and.arrow.down") }
-                    .help("Import context")
-                    .sheet(isPresented: $chat.showEmailDrafts) { EmailDraftsView(initialID: chat.emailDraftID, request: chat.emailRequest).frame(minWidth: 540, minHeight: 580) }
-                    .sheet(isPresented: $showImport) { ContextImportView(upload: chat.importPart, refresh: chat.imports, runtime: chat.runtime) }
-                Button("Clear") {
-                    chat.draft = ""
-                    chat.connect(clear: true)
-                }
-                .disabled(!chat.connected || chat.busy)
-                .help("Start a fresh chat and keep saved memory")
-                Button { showSettings.toggle() } label: { Image(systemName: "gearshape") }.help("Settings")
-                    .popover(isPresented: $showSettings, arrowEdge: .bottom) { SettingsPopover(chat: chat) }
+                .popover(isPresented: $showSettings) { SettingsPopover(chat: chat) }
+                .popover(isPresented: $showConnections) { ConnectionsView(chat: chat) }
                 Button { withAnimation(.easeInOut(duration: 0.2)) { showMemory.toggle() } } label: { Label("Calendar", systemImage: "calendar") }
                     .help(showMemory ? "Hide the day" : "Show the day")
             }
         }
         .toolbarBackground(palette.background, for: .windowToolbar)
-        .preferredColorScheme(.light)
+        .sheet(isPresented: $chat.showInbox) { MessageInbox(palette: palette, request: chat.inboxRequest, open: chat.openInbox).frame(minWidth: 480, minHeight: 500) }
+        .sheet(isPresented: $chat.showEmailDrafts) { EmailDraftsView(initialID: chat.emailDraftID, request: chat.emailRequest).frame(minWidth: 540, minHeight: 580) }
+        .sheet(isPresented: $showImport) { ContextImportView(upload: chat.importPart, refresh: chat.imports, runtime: chat.runtime) }
         .sheet(isPresented: $showMoney) { MoneyView(palette: palette, load: chat.moneyRequest) }
         .sheet(isPresented: $focusTimer.presented) { PomodoroView(timer: focusTimer, palette: palette) }
         .sheet(isPresented: $showMeetings) { MeetingView(library: chat.meetings, capture: chat.meetingCapture, runtime: chat.runtime) }
@@ -572,14 +467,6 @@ struct SettingsPopover: View {
         }
         .onChange(of: chat.runtime) { _ in chat.connect() }
         .onChange(of: chat.test) { _ in chat.connect() }
-        .overlay(alignment: .bottomTrailing) {
-            if chat.voice {
-                VoiceConversation(chat: chat, palette: palette)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line, lineWidth: 0.7))
-                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-                    .padding(.trailing, showMemory ? 280 : 22).padding(.bottom, 86)
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             if chat.voice { chat.endVoice() }
         }
@@ -598,11 +485,7 @@ struct SettingsPopover: View {
                            focusedMessage: chat.focusedMessage) {
                     VStack(alignment: .leading, spacing: 22) {
                         if chat.messages.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("I’m \(AssistantIdentity.name). What’s on your mind?").font(.title2).foregroundStyle(palette.ink)
-                                Text("I keep what matters, on every device, and pick the thread back up wherever you are.")
-                                    .font(.callout).foregroundStyle(palette.muted).frame(maxWidth: 420, alignment: .leading)
-                            }.padding(.top, 80)
+                            ChatWelcome(palette: palette)
                         }
                         ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
                             if index == 0 || !Calendar.current.isDate(chat.messages[index - 1].at, inSameDayAs: message.at) {
@@ -630,7 +513,10 @@ struct SettingsPopover: View {
             PomodoroButton(timer: focusTimer, accent: palette.accent).frame(maxWidth: column).padding(.horizontal, 32)
             MeetingBanner(library: chat.meetings, capture: chat.meetingCapture) { showMeetings = true }
                 .frame(maxWidth: column).padding(.horizontal, 32).padding(.bottom, 8)
-            PendingImageStrip(images: $chat.pendingImages, error: chat.imageError)
+            if chat.voice {
+                VoiceConversation(chat: chat, palette: palette).frame(maxWidth: column)
+                    .padding(.horizontal, 32)
+            }
             Composer(chat: chat, palette: palette)
                 .frame(maxWidth: column).frame(maxWidth: .infinity)
                 .padding(.horizontal, 32).padding(.bottom, 16)

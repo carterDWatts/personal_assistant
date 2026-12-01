@@ -78,7 +78,8 @@ final class EmailReviewTests: XCTestCase {
         app.buttons["End the voice conversation"].tap()
         XCTAssertTrue(talk.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["I’ve prepared the email for your review."].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Send message"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Stop reply"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Talk instead of typing"].exists)
     }
 
     func testStopReplyStillCancelsGeneration() {
@@ -88,7 +89,8 @@ final class EmailReviewTests: XCTestCase {
         input.tap(); input.typeText("Please draft an email.")
         app.buttons["Send message"].tap()
         app.buttons["Stop reply"].tap()
-        XCTAssertTrue(app.buttons["Send message"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Stop reply"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Talk instead of typing"].exists)
         XCTAssertFalse(app.staticTexts["I’ve prepared the email for your review."].exists)
     }
 
@@ -230,7 +232,7 @@ final class EmailReviewTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let reply = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'Latest reply ends here.'")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Send message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Talk instead of typing"].waitForExistence(timeout: 5))
         let visible = NSPredicate { _, _ in
             reply.exists && reply.frame.maxY > 200 && reply.frame.maxY < input.frame.minY
         }

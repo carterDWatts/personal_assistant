@@ -1,37 +1,5 @@
 import SwiftUI
 
-struct Palette {
-    let background, surface, bubble, line, ink, muted, accent, moss, sage, deep: Color
-    static func forScheme(_ scheme: ColorScheme) -> Palette {
-        Palette(background: Color(red: 0.89, green: 0.88, blue: 0.85),
-                surface: Color(red: 0.94, green: 0.935, blue: 0.91),
-                bubble: Color(red: 0.84, green: 0.85, blue: 0.80),
-                line: Color.black.opacity(0.10),
-                ink: Color(nsColor: .labelColor),
-                muted: Color(nsColor: .secondaryLabelColor),
-                accent: Color(red: 0.36, green: 0.49, blue: 0.27),
-                moss: Color(red: 0.27, green: 0.37, blue: 0.21),
-                sage: Color(red: 0.55, green: 0.58, blue: 0.4),
-                deep: Color(red: 0.17, green: 0.25, blue: 0.15))
-    }
-}
-
-
-// Every placement uses the shared glyph; only the head moves while thinking.
-struct Mark: View {
-    let palette: Palette
-    var lit = true
-    var thinking = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !thinking || reduceMotion)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let tilt = thinking && !reduceMotion ? sin(time * 1.3) * 4 : 0
-            BunnyGlyph(lit: lit, headTilt: tilt)
-        }.accessibilityHidden(true)
-    }
-}
-
 // Remove the white backing when compositing the painted layer over the app material.
 private let flowerBed: NSImage = {
     guard let image = NSImage(named: "FlowerBed"),

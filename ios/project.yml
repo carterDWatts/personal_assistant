@@ -11,7 +11,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 4235PLF92D
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.1"
+    MARKETING_VERSION: "0.2"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   SpotifyiOS:
@@ -31,6 +31,8 @@ targets:
       - path: ../shared/PlanNotes.swift
       - path: ../shared/integrations.json
         buildPhase: resources
+      - path: ../shared/BunnyGlyph.swift
+      - path: ../shared/ChatAppearance.swift
       - path: ../shared/ChatImages.swift
       - path: ../shared/EmailDrafts.swift
       - path: ../shared/MessageInbox.swift

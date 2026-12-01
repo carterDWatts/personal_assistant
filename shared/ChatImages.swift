@@ -40,7 +40,7 @@ struct ImageAttachmentPicker: View {
     var body: some View {
         #if os(iOS)
         PhotosPicker(selection: $selection, maxSelectionCount: max(1, 4-images.count), matching: .images) {
-            Image(systemName: "photo.badge.plus")
+            Image(systemName: "plus").frame(width: 44, height: 44)
         }.disabled(images.count >= 4).accessibilityLabel("Attach photos")
         .onChange(of: selection) {
             let items = selection
