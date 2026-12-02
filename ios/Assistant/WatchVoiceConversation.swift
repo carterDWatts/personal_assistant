@@ -27,8 +27,8 @@ import Foundation
         recognition.onError = { [weak self] in self?.fail($0) }
     }
 
-    func start() async throws {
-        try recognition.beginWatchInput()
+    func start(dictation: String? = nil) async throws {
+        if dictation == nil { try recognition.beginWatchInput() }
         let boot = try await relay.clientRequest("bootstrap", [:])
         try Task.checkCancellation()
         guard !stopped else { throw CancellationError() }
@@ -38,6 +38,7 @@ import Foundation
         if (boot["host"] as? [String: Any])?["online"] as? Bool == false { throw AccountError("Bunny Man’s server is offline.") }
         cursor = RelayTransport.cursorValue(boot["cursor"]) ?? 0
         lastSeen = Date()
+        if let dictation { submit(dictation, messageID: id.lowercased()) }
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
@@ -66,11 +67,11 @@ import Foundation
         Task { [relay] in _ = try? await relay.clientRequest("cancel", ["turn_id": id]) }
     }
 
-    private func submit(_ text: String) {
+    private func submit(_ text: String, messageID: String = UUID().uuidString.lowercased()) {
         let version = generation
         work = Task {
             do {
-                var args: [String: Any] = ["text": text, "mode": "talk", "client_message_id": UUID().uuidString.lowercased(), "speech": true]
+                var args: [String: Any] = ["text": text, "mode": "talk", "client_message_id": messageID, "speech": true]
                 if let model = UserDefaults.standard.string(forKey: "assistantModel"), !model.isEmpty { args["model"] = model }
                 if let voice = UserDefaults.standard.string(forKey: "hostedVoice"), !voice.isEmpty { args["voice"] = voice }
                 let receipt = try await relay.clientRequest("submit", args)
@@ -147,10 +148,11 @@ import Foundation
             reply["complete"] = end == clip.data.count
             offset = end
             if end == clip.data.count {
-                recognition.watchWillPlay(clip.text)
+                if recognition.active { recognition.watchWillPlay(clip.text) }
                 clips.removeFirst(); offset = 0
             }
         }
+        reply["finished"] = work == nil && clips.isEmpty
         return reply
     }
 

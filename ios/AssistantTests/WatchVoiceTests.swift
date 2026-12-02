@@ -79,6 +79,30 @@ import XCTest
         XCTAssertTrue((turns?.first?["content"] as? String)?.lowercased().contains("one short greeting") == true)
     }
 
+    func testSystemDictationReceivesTheSelectedVoiceAndSubmitsOnce() async throws {
+        let relay = MockTransport()
+        let session = WatchVoiceConversation(id: UUID().uuidString, relay: relay)
+        let oldVoice = UserDefaults.standard.string(forKey: "hostedVoice")
+        UserDefaults.standard.set("british", forKey: "hostedVoice")
+        defer { session.stop(); relay.close(); UserDefaults.standard.set(oldVoice, forKey: "hostedVoice") }
+        let expected = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "voice-british", withExtension: "m4a")))
+        let text = "One short greeting from the watch."
+        try await session.start(dictation: text)
+        var audio = Data()
+        var finished = false
+        for seq in 1...150 {
+            let reply = try session.exchange(["seq": seq, "pcm": Data(), "canPlay": true])
+            if let bytes = reply["audio"] as? Data { audio.append(bytes) }
+            if reply["finished"] as? Bool == true { finished = true; break }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(audio, expected)
+        let boot = try await relay.clientRequest("bootstrap", [:])
+        let turns = (boot["history"] as? [[String: Any]])?.filter { $0["role"] as? String == "user" }
+        XCTAssertEqual(turns?.compactMap { $0["content"] as? String }, [text])
+    }
+
     func testInvalidAudioAndMissingPacketsAreRejected() throws {
         XCTAssertThrowsError(try WristAudio.buffer(Data([1])))
         XCTAssertThrowsError(try WristAudio.buffer(Data(count: WristAudio.packetLimit + 2)))
