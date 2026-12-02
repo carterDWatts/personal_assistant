@@ -134,6 +134,10 @@ import Foundation
               let seq = message["seq"] as? Int, seq == lastPacket + 1,
               let bytes = message["pcm"] as? Data else { throw AccountError("The watch audio connection was interrupted. Tap Talk to reconnect.") }
         lastPacket = seq; lastSeen = Date()
+        if message["interrupt"] as? Bool == true {
+            takeFloor()
+            if let turn, followUp.interrupt(busy: true) { cancel(turn) }
+        }
         if message["playing"] as? Bool != true { recognition.watchFinishedPlaying() }
         if !bytes.isEmpty { try recognition.feedWatchInput(bytes) }
         var reply: [String: Any] = ["generation": generation, "partial": String(recognition.transcript.suffix(320)), "thinking": work != nil]

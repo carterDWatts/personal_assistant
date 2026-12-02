@@ -13,6 +13,14 @@ import XCTest
     }
 
     func testPairedAudioUsesSelectedVoiceAndAcceptsNextTurnDuringPlayback() async throws {
+        try await verifyConversation(tapToInterrupt: false)
+    }
+
+    func testRecordOnlyWatchCanInterruptAndContinueWithTheSelectedVoice() async throws {
+        try await verifyConversation(tapToInterrupt: true)
+    }
+
+    private func verifyConversation(tapToInterrupt: Bool) async throws {
         let key = "hostedVoice"
         let oldVoice = UserDefaults.standard.string(forKey: key)
         UserDefaults.standard.set("british", forKey: key)
@@ -30,6 +38,7 @@ import XCTest
         let interruption = try recording("interrupt")
         var reply = Data(), heardReplies = 0, playing = false
         var firstGeneration: Int?
+        var interruptNextPacket = false
         var clearedPlayback = false
         let clock = ContinuousClock()
         var deadline = clock.now
@@ -38,11 +47,14 @@ import XCTest
             var packet = Data(input.prefix(count))
             input.removeFirst(count)
             packet.append(Data(count: 2560 - count))
-            let response = try session.exchange(["seq": seq, "pcm": packet, "playing": playing, "canPlay": true])
+            let response = try session.exchange(["seq": seq, "pcm": interruptNextPacket ? Data() : packet,
+                                                 "playing": playing, "canPlay": !interruptNextPacket, "interrupt": interruptNextPacket])
+            interruptNextPacket = false
             let generation = try XCTUnwrap(response["generation"] as? Int)
             if let firstGeneration, playing, generation > firstGeneration {
                 clearedPlayback = true
                 playing = false
+                if tapToInterrupt { input = interruption }
             }
             if let fragment = response["audio"] as? Data { reply.append(fragment) }
             if response["complete"] as? Bool == true {
@@ -53,7 +65,7 @@ import XCTest
                 firstGeneration = generation
                 reply.removeAll()
                 playing = true
-                input = interruption
+                if tapToInterrupt { interruptNextPacket = true } else { input = interruption }
             }
             deadline += .milliseconds(80)
             try await clock.sleep(until: deadline)
