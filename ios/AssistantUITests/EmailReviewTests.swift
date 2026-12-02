@@ -1,6 +1,22 @@
 import XCTest
 
 final class EmailReviewTests: XCTestCase {
+    func testQuietMorningContinuesWithoutAnotherMessage() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample", "-draft", ""]
+        app.launch()
+        let menu = app.buttons["More options"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        menu.tap()
+        let start = app.buttons["Start morning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let first = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Morning. Nothing")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        let next = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "That fits.")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 32))
+    }
+
     func testMoneyCanAddAnotherBankWithoutAskingInChat() {
         let app = XCUIApplication(); app.launchArguments = ["--sample"]; app.launch()
         XCTAssertTrue(app.buttons["More options"].waitForExistence(timeout: 15))

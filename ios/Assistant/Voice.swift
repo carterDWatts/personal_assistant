@@ -519,6 +519,11 @@ private final class Capture: @unchecked Sendable {
         }
     }
 
+    var readyForMorningPause: Bool {
+        active && ready && !muted && replyAudioComplete && !speaking && !fetching && !rendering
+            && hosted.isEmpty && transcript.isEmpty && Date().timeIntervalSince(signalAt) > 0.5
+    }
+
     func prepareReply() {
         guard active else { return }
         replyAudioComplete = false

@@ -4,7 +4,7 @@ import time
 from engine import config, context
 from engine.config import prompt
 from engine.conversation import Conversation
-from engine.tools import Tools
+from engine.tools import Tools, ToolError, READ_TOOLS
 from engine.runtime import Metrics
 from engine import memory_worker
 
@@ -29,6 +29,10 @@ class Session:
         self.sent_snapshot = None
         self.context_revision = 0
         self.prepared = context.PreparedContext(map_)
+        self.driving_morning = False
+        self.last_morning_activity = time.monotonic()
+        self.pause_anchor = None
+        self.read_only = False
         self.morning = False
         self.routine_id = None
 
@@ -45,19 +49,25 @@ class Session:
         system = prompt("persona")
         if self.morning:
             kind=self.map.value('select agent from memory.conversations where id=%s',(self.routine_id,))
+            self.driving_morning = kind == "morning" and (mode == "morning" or self.map.value(
+                "select exists(select 1 from memory.messages where conversation_id=%s"
+                " and role in ('user','assistant') and created_at > now()-interval '30 minutes')", (self.routine_id,)))
             system += "\n\n" + prompt('review' if kind=='review' else 'morning')
         specs = self.tools.read_specs(self.spotify_control, self.device_command)
         if self.morning:
             from engine.routine import spec
             specs.append(spec(self.tools,self.routine_id))
-        if self.before_tool:
+        if self.before_tool or self.morning:
             from dataclasses import replace
-            def guarded(fn):
+            def guarded(spec):
                 async def call(args):
-                    await self.before_tool()
-                    return await fn(args)
-                return call
-            specs = [replace(spec, fn=guarded(spec.fn)) for spec in specs]
+                    if self.before_tool:
+                        await self.before_tool()
+                    if self.read_only and spec.name not in READ_TOOLS:
+                        raise ToolError("This is a quiet continuation. Use the available evidence and leave actions for the user.")
+                    return await spec.fn(args)
+                return replace(spec, fn=call)
+            specs = [guarded(spec) for spec in specs]
         self.system_prompt,self.runtime_specs=system,specs
         await self.runtime.open(system, specs, resume=resume)
         if resume and not getattr(self.runtime, "resumed", True):
@@ -72,6 +82,7 @@ class Session:
 
     async def send(self, text, role="user", *, extra_context="", images=None):
         # Refresh on every turn, including resumed sessions. Model context is a cache.
+        self.pause_anchor = None
         started = time.monotonic()
         if callable(getattr(self.runtime,'restart',None)) and (getattr(self.runtime,'needs_reseed',False) or getattr(self.runtime,'context_tokens',0)>90000):
             await self.runtime.restart(self.system_prompt,self.runtime_specs)
@@ -86,13 +97,19 @@ class Session:
         from engine.retrieval import block
         opening += "\n\n" + block(self.map, text)
         if self.morning:
-            from engine.routine import progress, steer
+            from engine.routine import asks_for_time, handoff, progress, steer
             from engine.db import dumps
             if role == 'user':
                 if self.before_tool:
                     await self.before_tool()
                 await steer(self.tools,self.routine_id,text)
-            opening += '\n\nRoutine progress (authoritative; resume here, not at the greeting):\n'+dumps(progress(self.map,self.routine_id))
+            if self.driving_morning and started - self.last_morning_activity > 1800:
+                self.driving_morning = False
+            self.last_morning_activity = started
+            state = progress(self.map, self.routine_id)
+            opening += '\n\nRoutine progress (authoritative; resume here, not at the greeting):\n' + dumps(state)
+            if self.driving_morning:
+                opening += "\n" + handoff(state)
         recent = self.map.rows(
             "select id, role, content, created_at from memory.messages where id > %s and conversation_id <> %s"
             " and role in ('user','assistant') and content is not null order by id limit 100",
@@ -118,10 +135,17 @@ class Session:
         if timing := getattr(self.io, "timing", None):
             timing("context_seconds", time.monotonic() - started)
         try:
-            await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id, mid,
+            answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id, mid,
                        f"{opening}\n\n{extra_context}\n\n" + ("The user says:" if role=="user" else "System event (not a user message):") + f"\n{text}", images=image_content)
+            if self.driving_morning and answer_id and not self.read_only and not asks_for_time(text):
+                state = progress(self.map, self.routine_id)
+                if state['state'] != 'complete':
+                    self.pause_anchor = answer_id
+                    if notify := getattr(self.io, "morning_pause", None):
+                        notify(answer_id)
             self.sent_snapshot = sections if getattr(self.runtime, 'context_revision', 0) == revision else None
             self.context_revision = getattr(self.runtime, 'context_revision', 0)
+            return answer_id
         except BaseException:
             self.sent_snapshot = None
             self.ended_by = "error"
@@ -129,6 +153,31 @@ class Session:
         finally:
             if self.auto_memory:
                 memory_worker.kick(self.runtime.name)
+
+    async def continue_morning(self, anchor):
+        # A quiet device can only continue the exact reply it just received, once.
+        if not anchor or self.pause_anchor != anchor:
+            return
+        self.pause_anchor = None
+        latest = self.map.value(
+            "select id from memory.messages where (role in ('assistant','user') and not coalesce((payload->>'proactive')::boolean,false)"
+            " or payload->>'event'='chat_cleared') order by id desc limit 1")
+        from engine.routine import active, progress
+        if latest != anchor or active(self.map) != self.routine_id or progress(self.map, self.routine_id)['state'] == 'complete':
+            return
+        self.read_only = True
+        try:
+            answer = await self.send("The user left a pause. Leave any unanswered decision open. Move directly to the remaining "
+                            "useful morning topics. Finish with one grounded recommendation for today, then leave room "
+                            "for the user to rejoin. Do not repeat the question or claim to have taken an action.",
+                            role="system", extra_context="This continuation is read-only. Use the supplied agenda and current evidence.")
+            if not answer:
+                return
+            self.driving_morning = False
+            self.map.execute("update memory.routine_progress set ended_at=coalesce(ended_at,clock_timestamp()) where conversation_id=%s",
+                             (self.routine_id,))
+        finally:
+            self.read_only = False
 
     async def close(self):
         metrics = getattr(self.runtime, "metrics", Metrics())
@@ -165,6 +214,7 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
     tools.message_id = message_id
     completed, pending = [], ""
     shown_images, email_drafts = [], []
+    answer_id = None
     failed = True
     io.start_turn()
     started = time.monotonic()
@@ -205,9 +255,10 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
             completed.append(pending)
         if completed or shown_images or email_drafts:
             final_text = "\n\n".join(completed) or ("I’ve prepared the email for your review." if email_drafts else "Image")
-            conv.record(segment_id, "assistant", final_text, {"interrupted": failed, "images":list(dict.fromkeys(shown_images)), "email_drafts":list(dict.fromkeys(email_drafts))})
+            answer_id = conv.record(segment_id, "assistant", final_text, {"interrupted": failed, "images":list(dict.fromkeys(shown_images)), "email_drafts":list(dict.fromkeys(email_drafts))})
             if replace := getattr(io, "replace_text", None):
                 replace(final_text)
         if runtime.session_id:
             conv.set_runtime_session(segment_id, runtime.session_id)
         io.end_turn()
+    return answer_id

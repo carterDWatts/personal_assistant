@@ -169,6 +169,8 @@ struct RelayError: LocalizedError {
                     }
                 } catch { emit(["type": "status", "text": "Spotify control could not connect."]) }
             }
+        case "morning_pause":
+            if !replaying { emit(payload) }
         case "device_command":
             guard !replaying, payload["device_id"] as? String == account.deviceID,
                   let command = payload["command_id"] as? String else { return }
@@ -233,6 +235,19 @@ struct RelayError: LocalizedError {
     func send(_ text: String, id: UUID, speech: Bool, model: String?, mode: String, notification: [String: String]?) {
         submit(text, id: id, speech: speech, model: model, mode: mode, notification: notification, images: [])
     }
+    func continueMorning(after turn: String, speech: Bool) {
+        let epoch = generation
+        Task {
+            guard inFront, activeTurn == nil, epoch == generation else { return }
+            guard let result = try? await call("continue_morning", ["turn_id": turn, "speech": speech]),
+                  epoch == generation, let next = result["turn_id"] as? String else { return }
+            activeTurn = next
+            if speech { audioTurn = next }
+            emit(["type": "submitted", "turn_id": next, "speech": speech])
+            try? await drain()
+        }
+    }
+
     func sendImages(_ text: String, id: UUID, model: String?, images: [String]) {
         submit(text, id: id, speech: false, model: model, mode: "talk", notification: nil, images: images)
     }

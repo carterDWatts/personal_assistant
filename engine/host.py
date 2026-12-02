@@ -30,6 +30,10 @@ class Stream:
     def timing(self, name, seconds):
         self.timings[name] = round(seconds, 3)
 
+    def morning_pause(self, anchor):
+        self.pending.append({"type": "morning_pause", "anchor": str(anchor)})
+        self.changed.set()
+
     def input_saved(self, images):
         self.pending.append({"type":"images_saved","images":images})
         self.changed.set()
@@ -154,6 +158,12 @@ class Host:
         return await phone_control(self, args)
 
     async def answer(self, turn):
+        if turn.get('invocation') == 'morning_continue':
+            if self.session:
+                anchor = self.map.value("select (payload->>'anchor')::bigint from assistant.events where turn_id=%s"
+                                        " and payload->>'type'='morning_pause' order by cursor desc limit 1", (turn['client_message_id'],))
+                await self.session.continue_morning(anchor)
+            return
         from engine.routine import requested
         mode = turn.get('invocation') if turn.get('invocation') in ('morning','review') else turn.get('mode', 'talk')
         if mode == 'talk' and not turn.get('invocation'):

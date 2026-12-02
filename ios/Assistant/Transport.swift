@@ -11,6 +11,7 @@ import AVFoundation
     func setMeetingContext(_ text: String?)
     func stop()
     func receivedReply()
+    func continueMorning(after turn: String, speech: Bool)
     func foreground(_ active: Bool)
     func close()
     /// Connection setup for the host. Credentials go only through these, never through send.
@@ -25,7 +26,10 @@ import AVFoundation
     func removeConnection(provider: String, grant: String?) async throws
 }
 
-extension Transport { func receivedReply() {} }
+extension Transport {
+    func receivedReply() {}
+    func continueMorning(after turn: String, speech: Bool) {}
+}
 
 func isoDate(_ date: Date) -> String {
     let formatter = ISO8601DateFormatter()
@@ -114,7 +118,7 @@ func isoDate(_ date: Date) -> String {
     }
 
     func send(_ text: String, id: UUID, speech: Bool, model: String?, mode: String, notification: [String: String]?) {
-        history.append(["role": "user", "content": text, "created_at": isoDate(Date())])
+        if mode == "talk" { history.append(["role": "user", "content": text, "created_at": isoDate(Date())]) }
         reply?.cancel()
         let isEmail = text.lowercased().contains("email")
         let answer = ProcessInfo.processInfo.arguments.contains("--scroll-stress")
@@ -151,10 +155,15 @@ func isoDate(_ date: Date) -> String {
                 emit(["type": "speech_end", "turn_id": turnID, "status": "success"])
             }
             history.append(["role": "assistant", "content": spoken, "created_at": isoDate(Date()), "payload": ["email_drafts": isEmail ? ["sample-draft"] : []]])
-            emit(["type": "end"])
+            if mode == "morning", !Task.isCancelled { emit(["type": "morning_pause", "turn_id": turnID]) }
+            emit(["type": "end", "turn_id": turnID])
             emit(["type": "ready"])
             emit(map())
         }
+    }
+
+    func continueMorning(after turn: String, speech: Bool) {
+        send("", id: UUID(), speech: speech, model: nil, mode: "morning_continue", notification: nil)
     }
 
     func stop() { reply?.cancel() }

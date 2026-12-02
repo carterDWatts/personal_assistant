@@ -39,6 +39,7 @@ def emit(kind, **values):
 
 class DesktopIO:
     waiting = None
+    def morning_pause(self, anchor): emit("morning_pause", anchor=str(anchor))
     def message_saved(self, text, message_id): emit("message_saved", text=text, message_id=message_id)
     def input_saved(self, images): emit("images_saved", images=images)
     def start_turn(self): emit("start")
@@ -158,10 +159,14 @@ async def main():
 
     interrupted = False
 
-    async def reply(text, reference=None, images=None, role="user", meeting=None):
+    async def reply(text, reference=None, images=None, role="user", meeting=None, pause_anchor=None):
         nonlocal interrupted, session
         interrupted = False
         try:
+            if pause_anchor is not None:
+                await session.continue_morning(pause_anchor)
+                emit("ready")
+                return
             from engine.routine import requested
             mode = requested(text) if role == 'user' else None
             if mode:
@@ -289,6 +294,9 @@ async def main():
                     session = Session(map_, load(session.runtime.name)(), DesktopIO(), config.DEVICE, spotify_control=spotify_control,device_command=device_command)
                     await session.open('review', begin_morning=False)
                     active = asyncio.create_task(reply('Open a review of unfinished commitments and outcomes.',role='system'))
+                elif action == "morning_continue" and session:
+                    if not active or active.done():
+                        active = asyncio.create_task(reply("", pause_anchor=int(message["anchor"])))
                 elif action == "send" and session:
                     if active and not active.done():
                         raise ValueError("Wait for the current reply")

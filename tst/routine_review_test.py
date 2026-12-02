@@ -26,10 +26,52 @@ class routine_review_test(MapTest):
         return {k:item[k] for k in ('kind','ref_id','revision')} | {'action':'defer','reason':'Check the thread first.','days':3} | changes
 
     def test_spoken_start_commands_are_not_future_mentions(self):
-        for text in ["OK, let's start the morning",'I will start the morning','Start my morning routine','Can we start the morning?']:
+        for text in ["All right, let’s do the morning set up", "Walk me through my morning briefing", "OK, let's start the morning",'I will start the morning','Start my morning routine','Can we start the morning?']:
             self.assertEqual(routine.requested(text),'morning')
         for text in ['Do not start the morning','I will start the morning tomorrow','What did we do this morning?']:
             self.assertIsNone(routine.requested(text))
+
+    def test_silence_briefs_once_without_writing_a_user_answer_or_taking_action(self):
+        from engine.engine import Session
+        from tst.helpers import FakeRuntime, FakeTerminal, call, say
+
+        async def check():
+            runtime = FakeRuntime([[call("routine_progress", steps=["Today", "Decisions"]), say("Which time works?")],
+                                   [call("plan_add", day="today", item="Assumed plan"), say("Meanwhile, your next deadline is Friday.")]])
+            session = Session(self.map, runtime, FakeTerminal([]), "phone", auto_memory=False)
+            try:
+                await session.open("morning")
+                anchor = session.pause_anchor
+                self.assertIsNotNone(anchor)
+                await session.continue_morning(anchor + 1)
+                await session.continue_morning(anchor)
+                await session.continue_morning(anchor)
+                self.assertEqual(len(runtime.sent), 2)
+                self.assertTrue(runtime.last_result[1])
+                self.assertIn("quiet continuation", runtime.last_result[0])
+                self.assertEqual(self.map.value("select count(*) from memory.plans"), 0)
+                self.assertEqual(self.map.value("select count(*) from memory.messages where role='user'"), 0)
+                self.assertIsNone(session.pause_anchor)
+                self.assertEqual(routine.progress(self.map, session.routine_id)["state"], "complete")
+            finally:
+                await session.close()
+        self.run_async(check())
+
+    def test_other_device_reply_invalidates_an_offered_pause(self):
+        from engine.engine import Session
+        from tst.helpers import FakeRuntime, FakeTerminal, say
+        async def check():
+            runtime = FakeRuntime([[say("Here is your morning.")]])
+            session = Session(self.map, runtime, FakeTerminal([]), "phone", auto_memory=False)
+            try:
+                await session.open("morning")
+                anchor = session.pause_anchor
+                self.conv.record(self.segment, "user", "I have a change.")
+                await session.continue_morning(anchor)
+                self.assertEqual(len(runtime.sent), 1)
+            finally:
+                await session.close()
+        self.run_async(check())
 
     def test_finished_agenda_leads_into_unresolved_work_without_completing_it(self):
         p=self.plan()

@@ -76,6 +76,24 @@ class relay_test(MapTest):
         asyncio.run(speech.cleanup())
         self.assertEqual(self.map.value("select count(*) from assistant.events where payload->>'type'='speech' and payload ? 'url'"), 1)
 
+    def test_quiet_continuation_requires_latest_completed_offer_on_same_device(self):
+        self.relay.acquire()
+        original = self.submit()
+        turn = self.relay.claim()
+        self.relay.publish(turn['id'], [{'type':'morning_pause', 'anchor':'42'}])
+        self.assertEqual(self.client('continue_morning', original)['status'], 'skipped')
+        self.relay.finish(turn['id'], 'completed')
+        other = str(uuid.uuid4())
+        self.client('register', {'name':'Other'}, device=other)
+        self.assertEqual(self.client('continue_morning', original, device=other)['status'], 'skipped')
+        accepted = self.client('continue_morning', original)
+        self.assertEqual(accepted['status'], 'queued')
+        self.assertEqual(self.client('continue_morning', original)['status'], 'skipped')
+        next_turn = self.relay.claim()
+        self.assertEqual(next_turn['invocation'], 'morning_continue')
+        self.relay.finish(next_turn['id'], 'completed')
+        self.assertEqual(self.client('continue_morning', accepted)['status'], 'skipped')
+
     def test_model_and_speech_selection_are_validated_and_retry_safe(self):
         self.relay.acquire()
         self.relay.capabilities({'models': [{'id': 'codex/test', 'runtime': 'codex', 'model': 'test'}], 'speech': True})

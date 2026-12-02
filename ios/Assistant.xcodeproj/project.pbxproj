@@ -12,6 +12,7 @@
 		C4E586B5FFB288BE2D47BF55 /* PomodoroState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35C0FAB53864283A0346DBD5 /* PomodoroState.swift */; };
 		A71D6B4CCC0FB306BA97D99E /* Pomodoro.swift in Sources */ = {isa = PBXBuildFile; fileRef = B56144A28A5EC448C67B9B7C /* Pomodoro.swift */; };
 		850CA696EAAFB9B241C0DA51 /* ChatScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE07CC78BAF615171E3E8FA /* ChatScrollView.swift */; };
+		C838F2453DA84EE09504804D /* MorningPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535DFA55F11646A59F687EB9 /* MorningPause.swift */; };
 		7C821AF7A756476394D2720C /* ChatAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 814AD54082E44714BB9FA9D5 /* ChatAppearance.swift */; };
 		950D825D95844D58986BF3F1 /* BunnyGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 531FA4C60514492699F9F311 /* BunnyGlyph.swift */; };
 		0046B9359FD9A79E7BF42619 /* VoiceTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = C85DAEEEE55F2BFC90BE3CC9 /* VoiceTurn.swift */; };
@@ -87,6 +88,7 @@
 		35C0FAB53864283A0346DBD5 /* PomodoroState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PomodoroState.swift; sourceTree = "<group>"; };
 		B56144A28A5EC448C67B9B7C /* Pomodoro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pomodoro.swift; sourceTree = "<group>"; };
 		CCE07CC78BAF615171E3E8FA /* ChatScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScrollView.swift; sourceTree = "<group>"; };
+		535DFA55F11646A59F687EB9 /* MorningPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningPause.swift; sourceTree = "<group>"; };
 		814AD54082E44714BB9FA9D5 /* ChatAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAppearance.swift; sourceTree = "<group>"; };
 		531FA4C60514492699F9F311 /* BunnyGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BunnyGlyph.swift; sourceTree = "<group>"; };
 		0497070F1E94B926A14D5A01 /* Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
@@ -182,6 +184,7 @@
 				B56144A28A5EC448C67B9B7C /* Pomodoro.swift */,
 				35C0FAB53864283A0346DBD5 /* PomodoroState.swift */,
 				CCE07CC78BAF615171E3E8FA /* ChatScrollView.swift */,
+				535DFA55F11646A59F687EB9 /* MorningPause.swift */,
 				814AD54082E44714BB9FA9D5 /* ChatAppearance.swift */,
 				531FA4C60514492699F9F311 /* BunnyGlyph.swift */,
 				7CC96A9E009EAD7BE04002B7 /* ChatImages.swift */,
@@ -488,6 +491,7 @@
 				A71D6B4CCC0FB306BA97D99E /* Pomodoro.swift in Sources */,
 				C4E586B5FFB288BE2D47BF55 /* PomodoroState.swift in Sources */,
 				850CA696EAAFB9B241C0DA51 /* ChatScrollView.swift in Sources */,
+				C838F2453DA84EE09504804D /* MorningPause.swift in Sources */,
 				7C821AF7A756476394D2720C /* ChatAppearance.swift in Sources */,
 				950D825D95844D58986BF3F1 /* BunnyGlyph.swift in Sources */,
 				63B70AB8344C1CEB6A0FEBD4 /* Views.swift in Sources */,

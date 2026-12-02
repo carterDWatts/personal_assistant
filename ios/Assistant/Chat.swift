@@ -295,6 +295,7 @@ func plain(_ value: Any?) -> String {
     }
 
     func connect(clear: Bool = false) {
+        morningPause.cancel(); localMorningTurn = nil
         imageGeneration += 1
         if let id = Account.shared.cacheID, cache?.account != id {
             cache = ChatCache(account: id); messages = cache!.read()
@@ -365,7 +366,10 @@ func plain(_ value: Any?) -> String {
         case "delta":
             guard replyState.update(text, turn: turn, replace: false, messages: &messages) else { return }
             status = "Replying…"
+        case "morning_pause":
+            if let turn { offerMorningContinuation(turn) }
         case "submitted":
+            localMorningTurn = turn
             // Only turns this phone sent from voice mode are ever spoken aloud.
             if event["speech"] as? Bool == true, let turn = event["turn_id"] as? String { spokenTurns.insert(turn) }
         case "speech":
@@ -379,6 +383,7 @@ func plain(_ value: Any?) -> String {
         case "replace":
             _ = replyState.update(text, turn: turn, replace: true, messages: &messages)
         case "end":
+            if let status = event["status"] as? String, status != "completed" { morningPause.cancel(); localMorningTurn = nil }
             guard replyState.end(turn, messages: &messages) else { return }
             saveCache(); transport.receivedReply()
         case "connection_resumed":
@@ -405,6 +410,7 @@ func plain(_ value: Any?) -> String {
         case "status": status = text.replacingOccurrences(of: "_", with: " ")
         case "error":
             guard turn == nil || replyState.accepts(turn) else { return }
+            morningPause.cancel(); localMorningTurn = nil
             replyState.end(turn, messages: &messages)
             busy = false; status = text; voice = false; liveVoice.stop(); voiceTurn = VoiceTurn()
             if let unsent = event["unsent"] as? String {
@@ -454,6 +460,7 @@ func plain(_ value: Any?) -> String {
     }
 
     private func submit(_ text: String, speak: Bool = true, mode: String = "talk") {
+        morningPause.cancel(); localMorningTurn = nil
         replyState.reset(messages: &messages)
         liveVoice.silencePlayback()
         spokenTurns.removeAll(); playedChunks.removeAll()
@@ -477,6 +484,7 @@ func plain(_ value: Any?) -> String {
 
     private func interruptForSpeech() {
         guard !liveVoice.muted else { return }
+        morningPause.cancel(); localMorningTurn = nil
         liveVoice.silencePlayback(); liveVoice.userBeganSpeaking()
         spokenTurns.removeAll(); playedChunks.removeAll()
         voiceTurn.pausePlayback(busy: busy)
@@ -500,9 +508,30 @@ func plain(_ value: Any?) -> String {
     }
 
     func endVoice() {
+        morningPause.cancel(); localMorningTurn = nil
         liveVoice.stop(); voice = false; voiceTurn.discardPending()
         spokenTurns.removeAll(); playedChunks.removeAll()
         transport.foreground(inFront)
+    }
+
+    private let morningPause = MorningPause()
+    private var localMorningTurn: String?
+
+    private func offerMorningContinuation(_ turn: String) {
+        guard turn == localMorningTurn, inFront else { return }
+        morningPause.arm(delay: voice ? .seconds(6) : .seconds(20), state: { [weak self] in
+            guard let self, self.localMorningTurn == turn, self.inFront, self.connected,
+                  self.draft.isEmpty, self.pendingImages.isEmpty, self.connectionPrompt == nil,
+                  self.notificationDiscussion == nil, !self.showInbox, !self.meetingCapture.recording,
+                  UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow })
+                    .allSatisfy({ $0.rootViewController?.presentedViewController == nil }) else { return .left }
+            if self.busy || self.voice && !self.liveVoice.readyForMorningPause { return .waiting }
+            return .quiet
+        }, advance: { [weak self] in
+            guard let self else { return }
+            self.localMorningTurn = nil
+            self.transport.continueMorning(after: turn, speech: self.voice && self.hostSpeaks)
+        })
     }
 
     private var inFront = true
@@ -510,7 +539,7 @@ func plain(_ value: Any?) -> String {
     /// A voice conversation keeps the stream alive with the screen off; otherwise the phone rests in the background.
     func foreground(_ active: Bool) {
         if active { syncAlarms(); loadNotificationDiscussion(); Notifications.shared?.clearChatReplies() }
-        if !active { saveCache() }
+        if !active { morningPause.cancel(); localMorningTurn = nil; saveCache() }
         inFront = active
         transport.foreground(active || voice)
     }

@@ -7,9 +7,12 @@ import re
 
 def requested(text):
     """Recognize explicit routine commands, not mentions of a future morning."""
-    text = ' '.join(re.sub(r"[^a-z ]", '', text.lower().replace('’', "'")).split())
-    text = re.sub(r'^(?:ok(?:ay)?|yes|yeah|please)[ ]+', '', text)
-    return 'morning' if re.fullmatch(r"(?:(?:lets|i will|can we|can you|please) )?(?:start|begin|open)(?: the| my| our)? morning(?: routine| review| session)?(?: please)?",text) else None
+    words = re.findall(r"[a-z]+", text.lower().replace("’", "").replace("'", ""))
+    phrase = " ".join(words)
+    phrase = re.sub(r"^(?:(?:all right|alright|ok(?:ay)?|yes|yeah|please) )+", "", phrase)
+    command = (r"(?:(?:lets|i will|can we|can you|please) )?(?:do|run|start|begin|open|go through|walk me through) "
+               r"(?:(?:the|my|our|todays) )?morning(?: routine| review| session| setup| set up| briefing)?(?: please)?")
+    return "morning" if re.fullmatch(command, phrase) else None
 
 
 def active(map_):
@@ -35,6 +38,23 @@ def progress(map_, conversation):
         'Give the current section, then lead into the next useful decision. Acknowledgments advance it.' if result['current'] else
         'Review the queue: inspect evidence, ask one consequential uncertainty, or defer with a reason and revisit date. End when the user is done.' if queue else 'The routine is complete.')
     return result
+
+
+def handoff(state):
+    if state['state'] == 'complete':
+        return "The briefing is over. Continue ordinary conversation."
+    if state['state'] == 'not_started':
+        return "Choose an agenda from the user's active preferences and current commitments. Open with your first recommendation."
+    remaining = state['steps'][state['position']:]
+    if not remaining:
+        return "Offer the most consequential unresolved decision, or close the briefing if none warrants attention."
+    return ("Answer the user first, including any side request. Before yielding, introduce the next uncovered item "
+            "with a concrete finding or recommendation. Upcoming agenda: " + " → ".join(remaining[:3]) + ".")
+
+
+def asks_for_time(text):
+    return bool(re.fullmatch(r"(?:please )?(?:wait|hold on|hang on|pause|give me)(?: (?:a|one) (?:sec|second|minute|moment))?(?: please)?",
+                             text.lower().strip(" .!?,").strip()))
 
 
 async def steer(tools, conversation, text):
@@ -74,8 +94,8 @@ def spec(tools,conversation):
                 if focus['kind']=='question':
                     tools.map.execute('update memory.questions set times_asked=times_asked+1,asked_at=now(),asked_in=%s where id::text=%s and asked_in is distinct from %s',(conversation,focus['ref_id'],conversation))
             elif args.get('finish'):
-                if not tools.message_id or not tools.map.value("select role='user' from memory.messages where id=%s",(tools.message_id,)):
-                    raise ToolError('End early at the user’s request, not because work was overlooked.')
+                if (not row or row['position'] < len(row['steps'])) and (not tools.message_id or not tools.map.value("select role='user' from memory.messages where id=%s",(tools.message_id,))):
+                    raise ToolError('Leave the agenda open until it has been briefed or the user asks to stop.')
                 tools.map.execute('update memory.routine_progress set ended_at=clock_timestamp() where conversation_id=%s',(conversation,))
             elif 'steps' in args:
                 rules=args.get('rule_ids',[])
@@ -100,5 +120,5 @@ def spec(tools,conversation):
         _obj({'steps':{'type':'array','minItems':1,'maxItems':30,'items':_s('One concise section name',minLength=1,maxLength=120)},
               'rule_ids':{'type':'array','items':_i('Active preference rule ID')},'completed_step':_s('Exact current section name'),
               'focus':_obj({'kind':_s('Subject',enum=['plan','question']),'ref_id':_s('Queue ID'),'revision':_s('Queue revision')},['kind','ref_id','revision']),
-              'review':review_queue.schema(),'finish':{'type':'boolean','description':'User asked to stop. Pending work is preserved for a later review.'},
+              'review':review_queue.schema(),'finish':{'type':'boolean','description':'The briefing is complete or the user asked to stop. Preserve unresolved decisions.'},
               'change_reason':_s('User-requested change when revising remaining steps; preserve the completed prefix')},[]),update)

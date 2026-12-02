@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import Network
+import AppKit
 
 struct ChatMessage: Identifiable {
     let id = UUID()
@@ -248,6 +249,7 @@ final class Chat: ObservableObject {
     }
 
     private func connectionClosed(_ message: String) {
+        morningPause.cancel()
         connectionDeadline?.cancel(); connectionDeadline = nil
         if let pendingSubmission, draft.isEmpty { draft = pendingSubmission }
         if connected && busy { sendNotice = "The connection dropped during your reply. Reconnect to check the conversation before sending again." }
@@ -313,6 +315,8 @@ final class Chat: ObservableObject {
         guard let type = event["type"] as? String else { return }
         let text = event["text"] as? String ?? ""
         switch type {
+        case "morning_pause":
+            if let anchor = event["anchor"] as? String { offerMorningContinuation(anchor) }
         case "message_saved":
             if pendingSubmission == text { pendingSubmission = nil }
         case "client_response":
@@ -383,6 +387,7 @@ final class Chat: ObservableObject {
             connected = true; busy = false; status = "Connected"
             if let pending = voiceTurn.ready(), voice { submit(pending) }
         case "start":
+            morningPause.cancel()
             finishStreaming()
             busy = true; speechBuffer = ""; let item = ChatMessage(role: "assistant", text: "")
             streamingID = item.id; messages.append(item); status = "Thinking…"
@@ -408,6 +413,7 @@ final class Chat: ObservableObject {
             memoryErrors = (event["errors"] as? NSNumber)?.intValue ?? 0
         case "status": status = text.replacingOccurrences(of: "_", with: " ")
         case "error":
+            morningPause.cancel()
             if let pendingSubmission, draft.isEmpty { draft = pendingSubmission }
             connectionDeadline?.cancel(); connectionDeadline = nil
             sendNotice = text; busy = false; status = text; voice = false; liveVoice.stop(); voiceTurn = VoiceTurn(); finishStreaming()
@@ -460,6 +466,7 @@ final class Chat: ObservableObject {
     }
 
     @discardableResult private func submit(_ text: String) -> Bool {
+        morningPause.cancel()
         liveVoice.silencePlayback()
         speechBuffer = ""
         var command: [String: Any] = ["type": "send", "text": text]
@@ -474,6 +481,21 @@ final class Chat: ObservableObject {
         return true
     }
 
+    private let morningPause = MorningPause()
+
+    private func offerMorningContinuation(_ anchor: String) {
+        morningPause.arm(delay: voice ? .seconds(6) : .seconds(20), state: { [weak self] in
+            guard let self, NSApp?.isActive == true, NSApp?.keyWindow != nil,
+                  self.connected, self.draft.isEmpty, self.pendingImages.isEmpty, self.connectionPrompt == nil,
+                  self.replyingTo == nil, !self.showInbox, !self.meetingCapture.recording else { return .left }
+            if self.busy || self.voice && (!self.liveVoice.active || self.liveVoice.speaking ||
+                !self.liveVoice.transcript.isEmpty || self.liveVoice.inputLevel > 0.2) { return .waiting }
+            return .quiet
+        }, advance: { [weak self] in
+            _ = self?.write(["type": "morning_continue", "anchor": anchor])
+        })
+    }
+
     func startReview() {
         guard connected, !busy else { return }
         busy = true; status = "Opening review…"
@@ -481,6 +503,7 @@ final class Chat: ObservableObject {
     }
 
     private func interruptForSpeech() {
+        morningPause.cancel()
         liveVoice.silencePlayback(); speechBuffer = ""
         voiceTurn.pausePlayback(busy: busy)
         status = "Listening…"
@@ -502,6 +525,7 @@ final class Chat: ObservableObject {
     }
 
     func endVoice() {
+        morningPause.cancel()
         liveVoice.stop(); speechBuffer = ""; voice = false; voiceTurn.discardPending()
     }
 

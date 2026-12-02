@@ -32,6 +32,7 @@ targets:
       - path: ../shared/integrations.json
         buildPhase: resources
       - path: ../shared/BunnyGlyph.swift
+      - path: ../shared/MorningPause.swift
       - path: ../shared/ChatAppearance.swift
       - path: ../shared/ChatImages.swift
       - path: ../shared/EmailDrafts.swift
