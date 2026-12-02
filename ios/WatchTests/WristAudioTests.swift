@@ -57,7 +57,7 @@ import XCTest
         try await verifyInputAndPlayback(route)
     }
 
-    func testPersistentExpiryOpensSystemInputAndCanBeCancelled() async throws {
+    func testPersistentExpiryOpensSystemRecorderAndCanBeCancelled() async throws {
         var attempts: [WristAudioRoute.Mode] = []
         let voice = WristVoice {
             try await WristAudioRoute.open(renew: {}) { mode in
@@ -68,12 +68,12 @@ import XCTest
         let chat = WatchChat()
         voice.start(using: chat)
         defer { voice.stop() }
-        for _ in 0..<50 where voice.status != "Watch dictation" && voice.active {
+        for _ in 0..<50 where voice.status != "Watch recorder" && voice.active {
             try await Task.sleep(for: .milliseconds(100))
         }
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertEqual(attempts, [.voiceProcessing, .voiceProcessing, .native, .microphone])
-        XCTAssertEqual(voice.status, "Watch dictation")
+        XCTAssertEqual(voice.status, "Watch recorder")
         XCTAssertTrue(voice.active, voice.problem)
         voice.stop()
         try await Task.sleep(for: .milliseconds(300))
@@ -98,14 +98,19 @@ import XCTest
         var submitted = 0
         var url: URL!
         do {
-            let reply = try await WristSystemVoice.reply(to: "Talk from the watch") { request in
+            let recording = Data(repeating: 7, count: WristAudio.packetLimit + 20)
+            var uploaded = Data()
+            let reply = try await WristSystemVoice.reply(to: recording) { request in
                 switch request["action"] as? String {
-                case "voiceDictationStart":
+                case "voiceRecordedStart":
                     submitted += 1
-                    XCTAssertEqual(request["text"] as? String, "Talk from the watch")
                     return ["ready": true]
                 case "voiceAudio":
                     let seq = try XCTUnwrap(request["seq"] as? Int)
+                    if let chunk = request["recording"] as? Data {
+                        uploaded.append(chunk)
+                        XCTAssertEqual(request["endRecording"] as? Bool, seq == 2)
+                    }
                     let half = bytes.count / 2
                     let complete = seq.isMultiple(of: 2)
                     return ["audio": complete ? Data(bytes.suffix(from: half)) : Data(bytes.prefix(half)),
@@ -114,6 +119,7 @@ import XCTest
                 default: throw URLError(.badServerResponse)
                 }
             }
+            XCTAssertEqual(uploaded, recording)
             url = reply.url
             let audio = try AVAudioFile(forReading: url)
             XCTAssertEqual(Double(audio.length) / audio.processingFormat.sampleRate, 1, accuracy: 0.1)

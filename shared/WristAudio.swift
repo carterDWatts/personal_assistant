@@ -5,6 +5,7 @@ enum WristAudio {
     static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000,
                                       channels: 1, interleaved: false)!
     static let packetLimit = 40_000
+    static let recordingLimit = 1_000_000 // One minute of wideband AAC, including container overhead.
 
     static func buffer(_ bytes: Data) throws -> AVAudioPCMBuffer {
         guard !bytes.isEmpty, bytes.count <= packetLimit, bytes.count.isMultiple(of: 2),

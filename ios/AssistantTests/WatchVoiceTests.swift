@@ -79,19 +79,39 @@ import XCTest
         XCTAssertTrue((turns?.first?["content"] as? String)?.lowercased().contains("one short greeting") == true)
     }
 
-    func testSystemDictationReceivesTheSelectedVoiceAndSubmitsOnce() async throws {
+    func testSavedWatchRecordingReceivesTheSelectedVoiceAndSubmitsOnce() async throws {
         let relay = MockTransport()
         let session = WatchVoiceConversation(id: UUID().uuidString, relay: relay)
         let oldVoice = UserDefaults.standard.string(forKey: "hostedVoice")
         UserDefaults.standard.set("british", forKey: "hostedVoice")
         defer { session.stop(); relay.close(); UserDefaults.standard.set(oldVoice, forKey: "hostedVoice") }
         let expected = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "voice-british", withExtension: "m4a")))
-        let text = "One short greeting from the watch."
-        try await session.start(dictation: text)
+        let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "input", withExtension: "wav"))
+        // WatchKit produces wideband AAC when given an m4a output URL.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let input = try AVAudioFile(forReading: source)
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: UInt32(input.length)))
+        try input.read(into: pcm)
+        do {
+            let output = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32000])
+            try output.write(from: pcm)
+        }
+        let recording = try Data(contentsOf: url)
+        var offset = 0
+        try await session.start(recorded: true)
         var audio = Data()
         var finished = false
         for seq in 1...150 {
-            let reply = try session.exchange(["seq": seq, "pcm": Data(), "canPlay": true])
+            var request: [String: Any] = ["seq": seq, "pcm": Data(), "canPlay": true]
+            if offset < recording.count {
+                let end = min(offset + 4000, recording.count)
+                request["recording"] = recording.subdata(in: offset..<end)
+                request["endRecording"] = end == recording.count
+                offset = end
+            }
+            let reply = try session.exchange(request)
             if let bytes = reply["audio"] as? Data { audio.append(bytes) }
             if reply["finished"] as? Bool == true { finished = true; break }
             try await Task.sleep(for: .milliseconds(80))
@@ -100,7 +120,8 @@ import XCTest
         XCTAssertEqual(audio, expected)
         let boot = try await relay.clientRequest("bootstrap", [:])
         let turns = (boot["history"] as? [[String: Any]])?.filter { $0["role"] as? String == "user" }
-        XCTAssertEqual(turns?.compactMap { $0["content"] as? String }, [text])
+        XCTAssertEqual(turns?.count, 1)
+        XCTAssertTrue((turns?.first?["content"] as? String)?.lowercased().contains("one short greeting") == true)
     }
 
     func testInvalidAudioAndMissingPacketsAreRejected() throws {

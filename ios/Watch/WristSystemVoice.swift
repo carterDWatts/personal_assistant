@@ -7,25 +7,32 @@ import WatchKit
 
     func dismiss() { dismissSheet?() }
 
-    func dictate() async throws -> String? {
+    func record() async throws -> Data? {
         guard let controller = WKApplication.shared().visibleInterfaceController else {
-            throw WristSystemError("Open Bunny Man on your watch to dictate.")
+            throw WristSystemError("Open Bunny Man on your watch to talk.")
         }
-        let text: String? = await withCheckedContinuation { continuation in
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let saved: Bool = try await withCheckedThrowingContinuation { continuation in
             var finished = false
-            @MainActor func finish(_ text: String?) {
+            @MainActor func finish(_ saved: Bool, _ error: Error?) {
                 guard !finished else { return }
                 finished = true
                 dismissSheet = nil
-                continuation.resume(returning: text)
+                if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: saved) }
             }
-            dismissSheet = { finish(nil); controller.dismissTextInputController() }
-            controller.presentTextInputController(withSuggestions: nil, allowedInputMode: .plain) { result in
-                let text = result?.first as? String
-                Task { @MainActor in finish(text) }
-            }
+            dismissSheet = { finish(false, nil); controller.dismissAudioRecorderController() }
+            controller.presentAudioRecorderController(withOutputURL: url, preset: .wideBandSpeech, options: [
+                WKAudioRecorderControllerOptionsAutorecordKey: true,
+                WKAudioRecorderControllerOptionsActionTitleKey: "Send",
+                WKAudioRecorderControllerOptionsAlwaysShowActionTitleKey: true,
+                WKAudioRecorderControllerOptionsMaximumDurationKey: 60
+            ]) { saved, error in Task { @MainActor in finish(saved, error) } }
         }
-        return text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard saved else { return nil }
+        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size > 0, size <= WristAudio.recordingLimit else { throw WristSystemError("Try a shorter recording.") }
+        return try Data(contentsOf: url)
     }
 
     func play(_ url: URL) async throws {
@@ -47,22 +54,29 @@ import WatchKit
         }
     }
 
-    /// A phone session starts only after the user accepts their words, and ends before
+    /// A phone session starts only after the user sends the recording, and ends before
     /// the player opens. Time spent in either system sheet never trips the phone watchdog.
-    static func reply(to text: String, call: ([String: Any]) async throws -> [String: Any]) async throws -> WristReplyFile {
-        guard !text.isEmpty, text.count <= 4000 else { throw WristSystemError("Try a shorter message.") }
+    static func reply(to recording: Data, call: ([String: Any]) async throws -> [String: Any]) async throws -> WristReplyFile {
+        guard !recording.isEmpty, recording.count <= WristAudio.recordingLimit else { throw WristSystemError("Try a shorter recording.") }
         let id = UUID().uuidString
         let file = WristReplyFile()
         do {
-            let ready = try await call(["action": "voiceDictationStart", "session": id, "text": text])
+            let ready = try await call(["action": "voiceRecordedStart", "session": id])
             guard ready["ready"] as? Bool == true else { throw WristSystemError("Update Bunny Man on your iPhone to continue.") }
-            var sequence = 0
+            var sequence = 0, offset = 0
             var clip = Data()
             while true {
                 try Task.checkCancellation()
                 sequence += 1
-                let next = try await call(["action": "voiceAudio", "session": id, "seq": sequence,
-                                           "pcm": Data(), "playing": false, "canPlay": true])
+                var request: [String: Any] = ["action": "voiceAudio", "session": id, "seq": sequence,
+                                              "pcm": Data(), "playing": false, "canPlay": true]
+                if offset < recording.count {
+                    let end = min(offset + WristAudio.packetLimit, recording.count)
+                    request["recording"] = recording.subdata(in: offset..<end)
+                    request["endRecording"] = end == recording.count
+                    offset = end
+                }
+                let next = try await call(request)
                 try Task.checkCancellation()
                 if let bytes = next["audio"] as? Data {
                     guard clip.count + bytes.count <= 5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
@@ -76,7 +90,7 @@ import WatchKit
                     throw WristSystemError("Update Bunny Man on your iPhone to continue.")
                 }
                 if finished { break }
-                if next["audio"] == nil { try await Task.sleep(for: .milliseconds(120)) }
+                if offset == recording.count && next["audio"] == nil { try await Task.sleep(for: .milliseconds(120)) }
             }
             guard clip.isEmpty else { throw URLError(.cannotDecodeContentData) }
             try file.finish()

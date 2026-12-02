@@ -362,18 +362,18 @@ private final class WristMicrophone: @unchecked Sendable {
                 guard session == id else { return }
                 phoneStarted = false
                 do {
-                    status = "Watch dictation"
+                    status = "Watch recorder"
                     try await WristAudioRoute.waitForForeground()
-                    guard let words = try await systemVoice.dictate(), !words.isEmpty else {
+                    guard let recording = try await systemVoice.record() else {
                         if session == id { stop() }
                         return
                     }
                     try Task.checkCancellation()
-                    partial = words
+                    partial = ""
                     status = "Thinking…"
                     try await chat.awaitPhone()
                     try Task.checkCancellation()
-                    let reply = try await WristSystemVoice.reply(to: words, call: chat.call)
+                    let reply = try await WristSystemVoice.reply(to: recording, call: chat.call)
                     try Task.checkCancellation()
                     status = "Speaking"
                     try await systemVoice.play(reply.url)

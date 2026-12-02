@@ -47,13 +47,7 @@ import WatchConnectivity
             account.registered = true
         }
         switch request["action"] as? String {
-        case "voiceStart", "voiceDictationStart":
-            var dictation: String?
-            if request["action"] as? String == "voiceDictationStart" {
-                guard let words = (request["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !words.isEmpty, words.count <= 4000 else { throw AccountError("Try a shorter message.") }
-                dictation = words
-            }
+        case "voiceStart", "voiceRecordedStart":
             guard let id = request["session"] as? String, UUID(uuidString: id) != nil else { throw AccountError("Invalid watch session.") }
             voice?.stop()
             let next = WatchVoiceConversation(id: id, relay: relay)
@@ -63,7 +57,7 @@ import WatchConnectivity
                                               replyHandler: nil, errorHandler: nil)
             }
             voice = next
-            do { try await next.start(dictation: dictation) } catch { next.stop(); if voice === next { voice = nil }; throw error }
+            do { try await next.start(recorded: request["action"] as? String == "voiceRecordedStart") } catch { next.stop(); if voice === next { voice = nil }; throw error }
             return ["ready": true]
         case "voiceAudio", "voiceEnd":
             guard let voice, voice.id == request["session"] as? String else { throw AccountError("Voice ended. Tap Talk to reconnect.") }
