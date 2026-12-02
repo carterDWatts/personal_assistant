@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.carterwatts
   deploymentTarget:
     iOS: "17.0"
+    watchOS: "10.0"
   xcodeVersion: "16.3"
   generateEmptyDirectories: false
 settings:
@@ -23,11 +24,18 @@ targets:
     platform: iOS
     dependencies:
       - package: SpotifyiOS
+      - target: BunnyWatch
+        embed: true
     sources:
       - path: Assistant
       - path: ../shared/IntegrationCatalog.swift
       - path: ../shared/SpotifyCommand.swift
       - path: ../shared/DaySchedule.swift
+      - path: ../shared/ChatScrollView.swift
+      - path: ../shared/MoneyView.swift
+      - path: ../shared/Pomodoro.swift
+      - path: ../shared/PomodoroState.swift
+      - path: ../shared/Places.swift
       - path: ../shared/PlanNotes.swift
       - path: ../shared/integrations.json
         buildPhase: resources
@@ -46,36 +54,13 @@ targets:
       - path: ../desktop/VoiceTurn.swift
       - path: ../identity.json
         buildPhase: resources
-    info:
-      path: Assistant/Info.plist
-      properties:
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDisplayName: Bunny Man
-        CFBundleName: Bunny Man
-        NSAlarmKitUsageDescription: I can ring an alarm for a reminder you explicitly ask me not to let you miss.
-        NSMicrophoneUsageDescription: Record meetings or talk to Bunny Man when you turn the microphone on.
-        NSSpeechRecognitionUsageDescription: What you say is turned into text so the assistant can answer.
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-        ITSAppUsesNonExemptEncryption: false
-        LSApplicationQueriesSchemes: [spotify]
-        BGTaskSchedulerPermittedIdentifiers:
-          - com.carterwatts.assistant.transcription.*
-        UIBackgroundModes:
-          - audio
-          - processing
-        CFBundleURLTypes:
-          - CFBundleURLName: com.carterwatts.assistant.auth
-            CFBundleURLSchemes:
-              - personal-assistant
     entitlements:
       path: Assistant/Assistant.entitlements
       properties:
         aps-environment: development
     settings:
       base:
+        INFOPLIST_FILE: Assistant/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.assistant
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -87,6 +72,48 @@ targets:
           name=$(/usr/bin/plutil -extract name raw -o - "$SRCROOT/../identity.json")
           /usr/bin/plutil -replace CFBundleDisplayName -string "$name" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           /usr/bin/plutil -replace CFBundleName -string "$name" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+
+  BunnyWatch:
+    type: application
+    platform: watchOS
+    sources: [Watch, ../shared/BunnyGlyph.swift]
+    dependencies:
+      - target: BunnyFace
+        embed: true
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Bunny Man
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.carterwatts.assistant
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.assistant.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+
+  BunnyFace:
+    type: app-extension
+    platform: watchOS
+    sources: [WatchFace, ../shared/BunnyGlyph.swift]
+    info:
+      path: WatchFace/Info.plist
+      properties:
+        CFBundleDisplayName: Bunny Man
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.assistant.watchkitapp.face
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
 
   AssistantTests:
     type: bundle.unit-test
@@ -108,6 +135,10 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
 schemes:
+  BunnyWatch:
+    build:
+      targets:
+        BunnyWatch: all
   Assistant:
     build:
       targets:

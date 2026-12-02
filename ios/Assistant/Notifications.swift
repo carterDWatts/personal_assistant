@@ -10,6 +10,7 @@ import UserNotifications
     private let center = UNUserNotificationCenter.current()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        WatchBridge.shared.activate()
         center.delegate = self
         let done = UNNotificationAction(identifier: "done", title: "Done", options: [.foreground])
         let later = UNNotificationAction(identifier: "snooze", title: "In an hour", options: [.foreground])

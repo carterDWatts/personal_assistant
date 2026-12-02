@@ -164,18 +164,28 @@ struct AccountError: LocalizedError {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    /// A token good for at least another minute, refreshed here when it is not.
+    private var refresh: (token: String, task: Task<String, Error>)?
+
+    /// The phone and watch can wake at the same time. Rotate a refresh token once.
     func accessToken() async throws -> String {
         guard let current = session else { throw AccountError("Sign in to continue.") }
         if current.serverURL == Relay.url.absoluteString && current.expiresAt.timeIntervalSinceNow > 60 { return current.accessToken }
-        do {
-            let refreshed = try parse(await auth("token?grant_type=refresh_token", ["refresh_token": current.refreshToken]))
-            session = refreshed
-            return refreshed.accessToken
-        } catch let error as AccountError where error.invalidatesSession {
-            session = nil
-            throw AccountError("Sign in again to continue.")
+        let token = current.refreshToken
+        if let refresh, refresh.token == token { return try await refresh.task.value }
+        let task = Task {
+            do {
+                let updated = try parse(await auth("token?grant_type=refresh_token", ["refresh_token": token]))
+                guard session?.refreshToken == token else { throw AccountError("The signed-in account changed.") }
+                session = updated
+                return updated.accessToken
+            } catch let error as AccountError where error.invalidatesSession {
+                if session?.refreshToken == token { session = nil }
+                throw AccountError("Sign in again to continue.")
+            }
         }
+        refresh = (token, task)
+        defer { if refresh?.token == token { refresh = nil } }
+        return try await task.value
     }
 
     // Used only to partition the local display cache, never for authorization.

@@ -45,7 +45,27 @@ func isoDate(_ date: Date) -> String {
     private var turn = 0
     private var history: [[String: Any]] = []
     private var sampleEmailState = "draft"
+    private var watchSubmission: String?
+    private var watchBusy = false
     func clientRequest(_ action: String, _ args: [String: Any]) async throws -> [String: Any] {
+        switch action {
+        case "bootstrap":
+            let rows = history.enumerated().map { index, row in row.merging(["id": index + 1]) { _, id in id } }
+            var snapshot: [String: Any] = ["history": rows, "cursor": rows.count]
+            if watchBusy { snapshot["active_turn"] = ["turn_id": watchSubmission ?? ""] }
+            return snapshot
+        case "submit":
+            guard let text = args["text"] as? String, let raw = args["client_message_id"] as? String,
+                  let id = UUID(uuidString: raw) else { throw ConnectionFailure("Invalid message.") }
+            if watchSubmission != raw {
+                watchSubmission = raw; watchBusy = true
+                send(text, id: id, speech: false, model: nil, mode: "talk", notification: nil)
+            }
+            return ["turn_id": raw]
+        case "events":
+            return ["events": watchBusy ? [] : [["cursor": history.count, "payload": ["type": "end"]]]]
+        default: break
+        }
         let notice: [String: Any] = ["id": 900, "role": "assistant", "content": "Your report is ready.", "created_at": isoDate(Date()), "payload": ["reference": ["kind": "notice", "id": "sample"]]]
         if action == "money" {
             let added: [[String: Any]] = (linked["plaid"] ?? []).enumerated().map { index, _ in
@@ -154,6 +174,7 @@ func isoDate(_ date: Date) -> String {
                 }
                 emit(["type": "speech_end", "turn_id": turnID, "status": "success"])
             }
+            watchBusy = false
             history.append(["role": "assistant", "content": spoken, "created_at": isoDate(Date()), "payload": ["email_drafts": isEmail ? ["sample-draft"] : []]])
             if mode == "morning", !Task.isCancelled { emit(["type": "morning_pause", "turn_id": turnID]) }
             emit(["type": "end", "turn_id": turnID])

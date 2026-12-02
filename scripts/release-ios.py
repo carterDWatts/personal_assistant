@@ -62,6 +62,14 @@ def main():
     if not info.is_file():
         raise SystemExit('No archive found. Run without --upload-existing first.')
     version = plistlib.loads(info.read_bytes())
+    watch = info.parent / 'Watch/BunnyWatch.app'
+    for bundle in (watch, watch / 'PlugIns/BunnyFace.appex'):
+        manifest = bundle / 'Info.plist'
+        if not manifest.is_file():
+            raise SystemExit(f'Missing {bundle.name} in the iPhone archive.')
+        companion = plistlib.loads(manifest.read_bytes())
+        if any(companion[key] != version[key] for key in ('CFBundleShortVersionString', 'CFBundleVersion')):
+            raise SystemExit(f'{bundle.name} must use the same version and build as the iPhone app.')
     print(f"Archived {version['CFBundleDisplayName']} {version['CFBundleShortVersionString']} ({version['CFBundleVersion']}).")
     if args.archive_only:
         return

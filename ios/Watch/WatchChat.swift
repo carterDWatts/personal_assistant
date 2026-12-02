@@ -1,0 +1,117 @@
+import Foundation
+import WatchConnectivity
+
+struct WristMessage: Identifiable {
+    let id, role, text: String
+    init?(_ fields: [String: String]) {
+        guard let id = fields["id"], let role = fields["role"], let text = fields["text"] else { return nil }
+        self.id = id; self.role = role; self.text = text
+    }
+}
+
+@MainActor final class WatchChat: NSObject, ObservableObject, WCSessionDelegate {
+    @Published private(set) var messages: [WristMessage] = []
+    @Published private(set) var waiting = false
+    @Published private(set) var loading = true
+    @Published private(set) var sending = false
+    @Published private(set) var issue = ""
+    @Published private(set) var pendingText = ""
+    private var requestID = UUID()
+    private var monitor: Task<Void, Never>?
+    private var generation = UUID()
+    private var visible = false
+    private let phone = WCSession.default
+
+    override init() {
+        super.init()
+        phone.delegate = self
+        phone.activate()
+    }
+
+    func foreground(_ active: Bool) {
+        visible = active
+        if active { refresh() }
+        else { generation = UUID(); monitor?.cancel() }
+    }
+
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor in self.refresh() }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.refresh() }
+    }
+
+    private func call(_ request: [String: Any]) async throws -> [String: Any] {
+        guard phone.activationState == .activated, phone.isReachable else {
+            throw WristError("Bring your paired iPhone within reach, then tap Retry.")
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            phone.sendMessage(request, replyHandler: { reply in
+                if let text = reply["error"] as? String { continuation.resume(throwing: WristError(text, signedOut: reply["signedOut"] as? Bool == true)) }
+                else { continuation.resume(returning: reply) }
+            }, errorHandler: { _ in continuation.resume(throwing: WristError("Lost the connection to your iPhone. Tap Retry.")) })
+        }
+    }
+
+    func refresh() {
+        guard visible, !sending else { return }
+        monitor?.cancel()
+        let token = UUID()
+        generation = token
+        monitor = Task {
+            do {
+                repeat {
+                    let snapshot = try await call(["action": "history"])
+                    guard generation == token else { return }
+                    messages = (snapshot["messages"] as? [[String: String]] ?? []).compactMap(WristMessage.init)
+                    loading = false; issue = ""; waiting = snapshot["busy"] as? Bool == true
+                    guard waiting else { return }
+                    var cursor = snapshot["cursor"] as? NSNumber ?? 0
+                    // Page lightweight events while the host answers. Resync even if a receipt was lost.
+                    for _ in 0..<8 {
+                        try await Task.sleep(for: .seconds(2))
+                        let changes = try await call(["action": "changes", "cursor": cursor])
+                        guard generation == token else { return }
+                        cursor = changes["cursor"] as? NSNumber ?? cursor
+                        if changes["refresh"] as? Bool == true { break }
+                    }
+                } while !Task.isCancelled
+            } catch where generation == token { report(error) }
+            catch {}
+        }
+    }
+
+    func ask(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending, !waiting else { return }
+        if text != pendingText { requestID = UUID(); pendingText = text }
+        generation = UUID(); monitor?.cancel()
+        sending = true; issue = ""
+        Task {
+            do {
+                _ = try await call(["action": "ask", "id": requestID.uuidString, "text": text])
+                pendingText = ""; waiting = true; sending = false
+                refresh()
+            } catch {
+                sending = false; report(error)
+            }
+        }
+    }
+
+    func discard() {
+        pendingText = ""; issue = ""; requestID = UUID()
+        refresh()
+    }
+
+    private func report(_ error: Error) {
+        if (error as? WristError)?.signedOut == true { messages = []; pendingText = "" }
+        loading = false; waiting = false; issue = error.localizedDescription
+    }
+}
+
+private struct WristError: LocalizedError {
+    let errorDescription: String?
+    let signedOut: Bool
+    init(_ text: String, signedOut: Bool = false) { errorDescription = text; self.signedOut = signedOut }
+}
