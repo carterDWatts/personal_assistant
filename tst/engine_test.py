@@ -143,7 +143,7 @@ class engine_test(MapTest):
             'Keep it brief. I have no events or reminders today. The garden needs watering.',))
         morning = Conversation(self.map, 'cloud', 'interrupted-runtime').open_segment('morning')
         async def check():
-            runtime = CodexRuntime(model='gpt-5.5', effort='low')
+            runtime = CodexRuntime(effort='low')
             session = engine.Session(self.map, runtime, FakeTerminal([]), 'cloud', auto_memory=False)
             try:
                 await session.open('talk')
@@ -154,7 +154,7 @@ class engine_test(MapTest):
                 self.assertGreater(progress(self.map, morning)['position'], position)
                 position = progress(self.map, morning)['position']
                 await session.close()
-                session = engine.Session(self.map, CodexRuntime(model='gpt-5.5', effort='low'), FakeTerminal([]), 'phone', auto_memory=False)
+                session = engine.Session(self.map, CodexRuntime(effort='low'), FakeTerminal([]), 'phone', auto_memory=False)
                 await session.open('talk')
                 self.assertEqual(session.routine_id, morning)
                 await session.send('Move on')
