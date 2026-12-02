@@ -44,6 +44,7 @@
 		7E7862DFBFD553244702D495 /* RelayTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C713842B995B63BEBCE8932C /* RelayTransport.swift */; };
 		7ECB6C61E0894FE247D165CA /* integrations.json in Resources */ = {isa = PBXBuildFile; fileRef = 5FD5CE666C5C89B6E8C10657 /* integrations.json */; };
 		8225328665251F3BCEDAEF87 /* WatchVoiceConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9CF1C8A157FBEC1046AD147 /* WatchVoiceConversation.swift */; };
+		8AA6620DBDC6BA0253FE7DC5 /* WristAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74EA1D0A783EA03AD2570726 /* WristAudioTests.swift */; };
 		8BAF68528BBB5CF3F74D0D23 /* BunnyWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99332D2419D8B1EAF9CF92CD /* BunnyWatch.swift */; };
 		8C0AE429407B4881090F61C2 /* ContextImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B74AEEBF9820A26218CCD184 /* ContextImport.swift */; };
 		8DE2783C1082F145B9369514 /* MeetingBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C38F2BF47F9E18BB1E354D9 /* MeetingBackground.swift */; };
@@ -94,6 +95,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 4B4E50E876F7BC9C1888AD2B;
 			remoteInfo = BunnyFace;
+		};
+		BF64B41AE81BEA39541D5E72 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4ADD9DB5B6047DF5BDC8C491 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A5B1CE6369B310703E5CE177;
+			remoteInfo = BunnyWatch;
 		};
 		CA0ACF9423DD80B5D1D4FA7C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -146,6 +154,7 @@
 		17575427781DBC1348FEFC6D /* voice-michael.m4a */ = {isa = PBXFileReference; path = "voice-michael.m4a"; sourceTree = "<group>"; };
 		19166F88EC58DDC6BF56BDD6 /* Transport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transport.swift; sourceTree = "<group>"; };
 		1A43A101AEF9C51C19D8D9C5 /* Places.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Places.swift; sourceTree = "<group>"; };
+		1E1237AFDE9533E80C84393C /* BunnyWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BunnyWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1F1E5B86C6AB6771AE700088 /* Assistant.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Assistant.entitlements; sourceTree = "<group>"; };
 		261CD53008F6E08EC77ABB32 /* RelaySocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaySocket.swift; sourceTree = "<group>"; };
 		2CF368B5C1B83543A7E505E0 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
@@ -166,6 +175,7 @@
 		715EF2BF4104BE364FA7E387 /* ChatScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScrollView.swift; sourceTree = "<group>"; };
 		71BF7216425CB9A64AA3263C /* WristVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WristVoice.swift; sourceTree = "<group>"; };
 		724ACE294C39595C12007206 /* AssistantUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AssistantUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		74EA1D0A783EA03AD2570726 /* WristAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WristAudioTests.swift; sourceTree = "<group>"; };
 		7CC96A9E009EAD7BE04002B7 /* ChatImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImages.swift; sourceTree = "<group>"; };
 		8AE9B7CCF1325F7B5BDF7691 /* AlarmUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmUITests.swift; sourceTree = "<group>"; };
 		8ED7F0A06CFED09906DF693A /* PomodoroState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PomodoroState.swift; sourceTree = "<group>"; };
@@ -244,6 +254,7 @@
 				724ACE294C39595C12007206 /* AssistantUITests.xctest */,
 				437EA9FC839C9FAE4C60407F /* BunnyFace.appex */,
 				59843A4D9760A7D370A5F13E /* BunnyWatch.app */,
+				1E1237AFDE9533E80C84393C /* BunnyWatchTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -277,6 +288,14 @@
 			);
 			name = shared;
 			path = ../shared;
+			sourceTree = "<group>";
+		};
+		5A49DAD35996B66DF64C2AC9 /* WatchTests */ = {
+			isa = PBXGroup;
+			children = (
+				74EA1D0A783EA03AD2570726 /* WristAudioTests.swift */,
+			);
+			path = WatchTests;
 			sourceTree = "<group>";
 		};
 		72B83FDA1776731E62FD3733 /* WatchFace */ = {
@@ -358,6 +377,7 @@
 				583D12035B56C18878C21C19 /* shared */,
 				DE5BA81ED26CFC05FE0FAA04 /* Watch */,
 				72B83FDA1776731E62FD3733 /* WatchFace */,
+				5A49DAD35996B66DF64C2AC9 /* WatchTests */,
 				574C103B728409E9BADA3C0C /* Products */,
 			);
 			sourceTree = "<group>";
@@ -476,6 +496,24 @@
 			productReference = C10CBC59C32F901023B4AB71 /* Assistant.app */;
 			productType = "com.apple.product-type.application";
 		};
+		90DA7F8D535B35D302E0053A /* BunnyWatchTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D9A25A802A2258EEF404DB36 /* Build configuration list for PBXNativeTarget "BunnyWatchTests" */;
+			buildPhases = (
+				4264639080D8662680E8C26F /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E9409A84954579778F773974 /* PBXTargetDependency */,
+			);
+			name = BunnyWatchTests;
+			packageProductDependencies = (
+			);
+			productName = BunnyWatchTests;
+			productReference = 1E1237AFDE9533E80C84393C /* BunnyWatchTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		A5B1CE6369B310703E5CE177 /* BunnyWatch */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = EC4FA2EF168BD7CF6BA73D8C /* Build configuration list for PBXNativeTarget "BunnyWatch" */;
@@ -522,6 +560,10 @@
 						DevelopmentTeam = 4235PLF92D;
 						ProvisioningStyle = Automatic;
 					};
+					90DA7F8D535B35D302E0053A = {
+						DevelopmentTeam = 4235PLF92D;
+						ProvisioningStyle = Automatic;
+					};
 					A5B1CE6369B310703E5CE177 = {
 						DevelopmentTeam = 4235PLF92D;
 						ProvisioningStyle = Automatic;
@@ -548,6 +590,7 @@
 				7C83E24DF81C0E3609C5E5E2 /* Assistant */,
 				A5B1CE6369B310703E5CE177 /* BunnyWatch */,
 				4B4E50E876F7BC9C1888AD2B /* BunnyFace */,
+				90DA7F8D535B35D302E0053A /* BunnyWatchTests */,
 				363739D08200F23D69FD79F5 /* AssistantTests */,
 				2D252B487BC7EC10D6C839DF /* AssistantUITests */,
 			);
@@ -611,6 +654,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		4264639080D8662680E8C26F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8AA6620DBDC6BA0253FE7DC5 /* WristAudioTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4A705AB6FCFF81EB9402B068 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -727,6 +778,11 @@
 			target = A5B1CE6369B310703E5CE177 /* BunnyWatch */;
 			targetProxy = 0952C738F4E4761732671A65 /* PBXContainerItemProxy */;
 		};
+		E9409A84954579778F773974 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A5B1CE6369B310703E5CE177 /* BunnyWatch */;
+			targetProxy = BF64B41AE81BEA39541D5E72 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -739,6 +795,24 @@
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+		0F45C9230359CA7AC0099D48 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.carterwatts.BunnyWatchTests;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BunnyWatch.app/BunnyWatch";
 			};
 			name = Debug;
 		};
@@ -877,6 +951,24 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Assistant.app/Assistant";
 			};
 			name = Debug;
+		};
+		9A43AD0DC9560475F4939030 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.carterwatts.BunnyWatchTests;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BunnyWatch.app/BunnyWatch";
+			};
+			name = Release;
 		};
 		A23A69918F2B9F735A8492FB /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1027,6 +1119,15 @@
 			buildConfigurations = (
 				FB5CC9E06BC40E041E07C128 /* Debug */,
 				CB00FD31A9A6440D5280E795 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D9A25A802A2258EEF404DB36 /* Build configuration list for PBXNativeTarget "BunnyWatchTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0F45C9230359CA7AC0099D48 /* Debug */,
+				9A43AD0DC9560475F4939030 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

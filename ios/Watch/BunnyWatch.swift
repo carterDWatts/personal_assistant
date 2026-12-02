@@ -50,6 +50,9 @@ import SwiftUI
     }
 
     private func enter(_ phase: ScenePhase) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ASSISTANT_WATCH_AUDIO_TEST"] == "1" { return }
+        #endif
         if phase == .active && openForVoice {
             openForVoice = false
             voice.start(using: chat)

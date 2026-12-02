@@ -121,6 +121,17 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
 
+  BunnyWatchTests:
+    type: bundle.unit-test
+    platform: watchOS
+    sources: [WatchTests]
+    dependencies:
+      - target: BunnyWatch
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "4"
+        GENERATE_INFOPLIST_FILE: YES
+
   AssistantTests:
     type: bundle.unit-test
     platform: iOS
@@ -145,6 +156,11 @@ schemes:
     build:
       targets:
         BunnyWatch: all
+        BunnyWatchTests: [test]
+    test:
+      environmentVariables:
+        ASSISTANT_WATCH_AUDIO_TEST: "1"
+      targets: [BunnyWatchTests]
   Assistant:
     build:
       targets:
