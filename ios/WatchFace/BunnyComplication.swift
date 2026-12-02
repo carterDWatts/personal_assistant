@@ -37,7 +37,8 @@ private struct FaceMark: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Open Bunny Man")
+        .accessibilityLabel("Talk to Bunny Man")
+        .widgetURL(URL(string: "bunnyman-watch://talk"))
         .containerBackground(.clear, for: .widget)
     }
 }
@@ -47,7 +48,7 @@ private struct FaceMark: View {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: MarkProvider()) { _ in FaceMark() }
             .configurationDisplayName("Bunny Man")
-            .description("Open your conversation.")
+            .description("Start a voice conversation.")
             .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular])
     }
 }

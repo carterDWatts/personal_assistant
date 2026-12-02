@@ -102,7 +102,7 @@ private final class Capture: @unchecked Sendable {
         }
         observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self, self.active,
+                guard let self, self.active, !self.watchInput,
                       let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                       AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
                 self.stop()
@@ -139,6 +139,43 @@ private final class Capture: @unchecked Sendable {
             self.captureRestarts = 0
             self.begin()
         }
+    }
+
+    private var watchInput = false
+
+    /// The paired watch owns the audio session. Only recognition runs on the phone.
+    func beginWatchInput() throws {
+        watchInput = true
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
+            throw AccountError("Open Bunny Man on your iPhone and tap Talk once to allow speech recognition.")
+        }
+        usesMicrophone = false; active = true
+        onDevice = UserDefaults.standard.object(forKey: "onDeviceRecognition") as? Bool ?? true
+        recognitionFailures = 0
+        listen()
+        guard active else { throw AccountError("Speech recognition is unavailable on your iPhone.") }
+        renewRecognitionWhenIdle()
+    }
+
+    func feedWatchInput(_ bytes: Data) throws {
+        let buffer = try WristAudio.buffer(bytes)
+        capture.consume(buffer)
+        if !speaking, let samples = buffer.int16ChannelData?[0] {
+            let count = Int(buffer.frameLength)
+            var power = 0.0
+            for i in 0..<count { let value = Double(samples[i]) / 32768; power += value * value }
+            if power / Double(count) > 0.000025 { signalAt = Date() }
+        }
+    }
+
+    func watchWillPlay(_ text: String) {
+        echo.record(text); speaking = true
+    }
+
+    func watchFinishedPlaying() {
+        guard speaking else { return }
+        speaking = false; echo.finished()
+        if heardEcho && transcript.isEmpty { listen() }
     }
 
     private func begin() {
@@ -180,11 +217,17 @@ private final class Capture: @unchecked Sendable {
         watchCapture()
         let route = session.currentRoute.inputs.map(\.portType.rawValue).joined(separator: ",")
         log.notice("voice started, input \(route, privacy: .public), format \(input.outputFormat(forBus: 0).description, privacy: .public), on-device \(self.onDevice)")
+        renewRecognitionWhenIdle()
+    }
+
+    private func renewRecognitionWhenIdle() {
+        refresh?.cancel()
         refresh = Task { [weak self] in
             // The recognizer stops after about a minute of audio; start a fresh request between utterances.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(45))
-                guard let self, self.active, !self.muted, self.transcript.isEmpty else { continue }
+                guard !Task.isCancelled, let self, self.active else { return }
+                guard !self.muted, self.transcript.isEmpty else { continue }
                 self.listen()
             }
         }
@@ -416,34 +459,12 @@ private final class Capture: @unchecked Sendable {
             let started = Date()
             var buffer: AVAudioPCMBuffer?
             do {
-                let data: Data
-                let prefix = url.absoluteString.hasPrefix("data:audio/wav;base64,") ? "data:audio/wav;base64," : "data:audio/mp4;base64,"
                 #if DEBUG
-                let replayFile = url.isFileURL && ProcessInfo.processInfo.environment["ASSISTANT_VOICE_TEST"] == "1"
+                let replayFile = ProcessInfo.processInfo.environment["ASSISTANT_VOICE_TEST"] == "1"
                 #else
                 let replayFile = false
                 #endif
-                if replayFile {
-                    data = try Data(contentsOf: url)
-                } else if url.absoluteString.hasPrefix(prefix) {
-                    let encoded = String(url.absoluteString.dropFirst(prefix.count))
-                    guard encoded.count <= 86_000, let decoded = Data(base64Encoded: encoded) else { throw URLError(.cannotDecodeContentData) }
-                    data = decoded
-                } else {
-                    let (downloaded, response) = try await URLSession.shared.data(from: url)
-                    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw URLError(.badServerResponse) }
-                    data = downloaded
-                }
-                guard data.count <= 5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
-                let suffix = prefix.contains("/wav;") ? "wav" : (url.pathExtension.isEmpty ? "m4a" : url.pathExtension)
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + suffix)
-                try data.write(to: file)
-                defer { try? FileManager.default.removeItem(at: file) }
-                let audio = try AVAudioFile(forReading: file)
-                if let pcm = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(audio.length)) {
-                    try audio.read(into: pcm)
-                    buffer = pcm
-                }
+                buffer = try await HostedClip.decode(HostedClip.bytes(at: url, allowFile: replayFile))
             } catch {
                 self?.log.error("host speech failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -579,7 +600,8 @@ private final class Capture: @unchecked Sendable {
         capture.attach(nil)
         if wasActive && usesMicrophone { engine.inputNode.removeTap(onBus: 0) }
         engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if wasActive && !watchInput { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        watchInput = false
         transcript = ""; inputLevel = 0; muted = false
     }
 

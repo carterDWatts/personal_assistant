@@ -47,7 +47,7 @@ func isoDate(_ date: Date) -> String {
 /// Answers from a script, so the interface can be built and used before the relay exists.
 @MainActor final class MockTransport: Transport {
     let events: AsyncStream<[String: Any]>
-    private let emit: ([String: Any]) -> Void
+    private let yieldEvent: ([String: Any]) -> Void
     private var reply: Task<Void, Never>?
     private var turn = 0
     private var history: [[String: Any]] = []
@@ -59,6 +59,18 @@ func isoDate(_ date: Date) -> String {
     private var sampleEmailState = "draft"
     private var watchSubmission: String?
     private var watchBusy = false
+    private var watchEvents: [[String: Any]] = []
+    private var eventCursor = 0
+    private var sampleVoice = "michael"
+
+    private func emit(_ event: [String: Any]) {
+        yieldEvent(event)
+        guard let id = event["turn_id"] as? String, id == watchSubmission else { return }
+        eventCursor += 1
+        watchEvents.append(["cursor": eventCursor, "turn_id": id, "payload": event])
+        if watchEvents.count > 64 { watchEvents.removeFirst() }
+    }
+
     func clientRequest(_ action: String, _ args: [String: Any]) async throws -> [String: Any] {
         switch action {
         case "image":
@@ -69,7 +81,7 @@ func isoDate(_ date: Date) -> String {
             return ["id": id]
         case "bootstrap":
             let rows = history.enumerated().map { index, row in row.merging(["id": index + 1]) { _, id in id } }
-            var snapshot: [String: Any] = ["history": rows, "cursor": rows.count]
+            var snapshot: [String: Any] = ["history": rows, "cursor": eventCursor, "capabilities": ["speech": !ProcessInfo.processInfo.arguments.contains("--speech-unavailable")]]
             if watchBusy { snapshot["active_turn"] = ["turn_id": watchSubmission ?? ""] }
             return snapshot
         case "submit":
@@ -77,11 +89,16 @@ func isoDate(_ date: Date) -> String {
                   let id = UUID(uuidString: raw) else { throw ConnectionFailure("Invalid message.") }
             if watchSubmission != raw {
                 watchSubmission = raw; watchBusy = true
-                send(text, id: id, speech: false, model: nil, mode: "talk", notification: nil)
+                sampleVoice = args["voice"] as? String ?? "michael"
+                send(text, id: id, speech: args["speech"] as? Bool == true, model: nil, mode: "talk", notification: nil)
             }
             return ["turn_id": raw]
         case "events":
-            return ["events": watchBusy ? [] : [["cursor": history.count, "payload": ["type": "end"]]]]
+            let after = args["after"] as? Int ?? 0
+            return ["events": watchEvents.filter { ($0["cursor"] as? Int ?? 0) > after }]
+        case "cancel":
+            if watchBusy, args["turn_id"] as? String == watchSubmission { stop() }
+            return [:]
         default: break
         }
         let notice: [String: Any] = ["id": 900, "role": "assistant", "content": "Your report is ready.", "created_at": isoDate(Date()), "payload": ["reference": ["kind": "notice", "id": "sample"]]]
@@ -118,7 +135,7 @@ func isoDate(_ date: Date) -> String {
         var continuation: AsyncStream<[String: Any]>.Continuation!
         events = AsyncStream { continuation = $0 }
         let yield = continuation!
-        emit = { yield.yield($0) }
+        yieldEvent = { yield.yield($0) }
         if ProcessInfo.processInfo.arguments.contains("--sample") {
             let yesterday = Date().addingTimeInterval(-86_400)
             history = [["role": "user", "content": "Car is in the garage on level two.", "created_at": isoDate(yesterday)],
@@ -169,7 +186,7 @@ func isoDate(_ date: Date) -> String {
             ? String(repeating: "This longer reply should stay visible as it streams.\n\n", count: 8) + "Latest reply ends here."
             : isEmail ? "I’ve prepared the email for your review." : Self.answers[turn % Self.answers.count]
         turn += 1
-        let turnID = UUID().uuidString.lowercased()
+        let turnID = id.uuidString.lowercased()
         emit(["type": "submitted", "turn_id": turnID, "speech": speech])
         reply = Task { [weak self] in
             guard let self else { return }
@@ -188,7 +205,14 @@ func isoDate(_ date: Date) -> String {
                 try? await Task.sleep(for: .milliseconds(45))
             }
             if !Task.isCancelled { emit(["type": "replace", "text": spoken]) }
-            if speech {
+            if speech, turnID == watchSubmission {
+                if let url = Bundle.main.url(forResource: "voice-" + sampleVoice, withExtension: "m4a"),
+                   let audio = try? Data(contentsOf: url), !Task.isCancelled {
+                    emit(["type": "speech", "turn_id": turnID, "seq": 1, "text": spoken,
+                          "url": "data:audio/mp4;base64," + audio.base64EncodedString()])
+                }
+                emit(["type": "speech_end", "turn_id": turnID, "status": "success"])
+            } else if speech {
                 var rest = spoken, seq = 0
                 while let chunk = nextSpeechChunk(&rest, flush: true), !Task.isCancelled {
                     seq += 1

@@ -1,0 +1,77 @@
+import AVFoundation
+import XCTest
+@testable import Assistant
+
+@MainActor final class WatchVoiceTests: XCTestCase {
+    private func recording(_ name: String) throws -> Data {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "wav"))
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: false)
+        XCTAssertEqual(file.processingFormat, WristAudio.format)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: UInt32(file.length)))
+        try file.read(into: buffer)
+        return Data(bytes: try XCTUnwrap(buffer.int16ChannelData?[0]), count: Int(buffer.frameLength) * 2)
+    }
+
+    func testPairedAudioUsesSelectedVoiceAndAcceptsNextTurnDuringPlayback() async throws {
+        let key = "hostedVoice"
+        let oldVoice = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set("british", forKey: key)
+        defer { UserDefaults.standard.set(oldVoice, forKey: key) }
+
+        let expected = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "voice-british", withExtension: "m4a")))
+        let relay = MockTransport()
+        let session = WatchVoiceConversation(id: UUID().uuidString, relay: relay)
+        var interruptedGenerations: [Int] = []
+        session.onPlaybackInterrupted = { interruptedGenerations.append($0) }
+        defer { session.stop(); relay.close() }
+        try await session.start()
+
+        var input = try recording("input")
+        let interruption = try recording("interrupt")
+        var reply = Data(), heardReplies = 0, playing = false
+        var firstGeneration: Int?
+        var clearedPlayback = false
+        let clock = ContinuousClock()
+        var deadline = clock.now
+        for seq in 1...350 {
+            let count = min(input.count, 2560) // 80 ms of watch microphone audio
+            var packet = Data(input.prefix(count))
+            input.removeFirst(count)
+            packet.append(Data(count: 2560 - count))
+            let response = try session.exchange(["seq": seq, "pcm": packet, "playing": playing, "canPlay": true])
+            let generation = try XCTUnwrap(response["generation"] as? Int)
+            if let firstGeneration, playing, generation > firstGeneration {
+                clearedPlayback = true
+                playing = false
+            }
+            if let fragment = response["audio"] as? Data { reply.append(fragment) }
+            if response["complete"] as? Bool == true {
+                XCTAssertEqual(reply, expected)
+                XCTAssertGreaterThan(try HostedClip.decode(reply).frameLength, 0)
+                heardReplies += 1
+                if heardReplies == 2 { break }
+                firstGeneration = generation
+                reply.removeAll()
+                playing = true
+                input = interruption
+            }
+            deadline += .milliseconds(80)
+            try await clock.sleep(until: deadline)
+        }
+        XCTAssertEqual(heardReplies, 2)
+        XCTAssertTrue(clearedPlayback)
+        XCTAssertEqual(interruptedGenerations.count, 1)
+        let boot = try await relay.clientRequest("bootstrap", [:])
+        let turns = (boot["history"] as? [[String: Any]])?.filter { $0["role"] as? String == "user" }
+        XCTAssertEqual(turns?.count, 2)
+        XCTAssertTrue((turns?.first?["content"] as? String)?.lowercased().contains("one short greeting") == true)
+    }
+
+    func testInvalidAudioAndMissingPacketsAreRejected() throws {
+        XCTAssertThrowsError(try WristAudio.buffer(Data([1])))
+        XCTAssertThrowsError(try WristAudio.buffer(Data(count: WristAudio.packetLimit + 2)))
+        let session = WatchVoiceConversation(id: UUID().uuidString, relay: MockTransport())
+        defer { session.stop() }
+        XCTAssertThrowsError(try session.exchange(["seq": 2, "pcm": Data()]))
+    }
+}

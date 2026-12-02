@@ -79,6 +79,11 @@ import Foundation
         precondition(keepListeningCommand("not done"))
         precondition(keepListeningCommand("Keep listening."))
         precondition(!keepListeningCommand("keep listening to the radio"))
+        var droppedWord = PlaybackEcho()
+        droppedWord.record("This is a voice timing test. Please reply with one short greeting.", now: now)
+        precondition(droppedWord.matches("This is a voice test please reply with one short greeting", now: now))
+        precondition(!droppedWord.matches("Actually please change the subject", now: now))
+
         var longReply = PlaybackEcho()
         longReply.record("Here is the beginning of the reply you can still hear", now: now)
         longReply.record(String(repeating: "additional details for later playback ", count: 25), now: now)

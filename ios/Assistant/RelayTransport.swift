@@ -89,7 +89,7 @@ struct RelayError: LocalizedError {
             let boot = try await call("bootstrap")
             guard epoch == generation else { return }
             emit(["type": "history", "messages": boot["history"] as? [[String: Any]] ?? []])
-            cursor = number(boot["replay_after"]) ?? number(boot["cursor"]) ?? 0
+            cursor = Self.cursorValue(boot["replay_after"]) ?? Self.cursorValue(boot["cursor"]) ?? 0
             activeTurn = (boot["active_turn"] as? [String: Any])?["turn_id"] as? String
             presence(boot["host"])
             var capabilities = boot["capabilities"] as? [String: Any] ?? [:]
@@ -122,7 +122,7 @@ struct RelayError: LocalizedError {
             let page = try await call("events", ["after": cursor, "wait": !replaying && (activeTurn != nil || audioTurn != nil)])
             guard epoch == generation else { return }
             for envelope in page["events"] as? [[String: Any]] ?? [] {
-                guard let next = number(envelope["cursor"]), next > cursor else { continue }
+                guard let next = Self.cursorValue(envelope["cursor"]), next > cursor else { continue }
                 cursor = next
                 handle(envelope)
             }
@@ -350,7 +350,7 @@ struct RelayError: LocalizedError {
         if provider == "spotify" { Spotify.shared.disconnect() }
     }
 
-    private func number(_ value: Any?) -> Int64? {
+    static func cursorValue(_ value: Any?) -> Int64? {
         switch value {
         case let n as NSNumber: return n.int64Value
         case let s as String: return Int64(s)

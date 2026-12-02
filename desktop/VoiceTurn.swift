@@ -71,8 +71,8 @@ struct PlaybackEcho {
     // Partial recognition often begins with one word from the speaker. Wait for
     // enough evidence to distinguish an interruption before stopping playback.
     func suppressDuringPlayback(_ text: String, final: Bool, now: Date = Date()) -> Bool {
-        guard playing || now.timeIntervalSince(endedAt) <= 1 else { return false }
         if matches(text, now: now) { return true }
+        guard playing || now.timeIntervalSince(endedAt) <= 1 else { return false }
         let heard = tokens(text)
         let commands: Set<String> = ["stop", "wait", "quiet", "hold on"]
         if commands.contains(heard.joined(separator: " ")) { return false }
@@ -91,12 +91,21 @@ struct PlaybackEcho {
     func matches(_ text: String, now: Date = Date()) -> Bool {
         guard playing || now.timeIntervalSince(endedAt) <= 2 else { return false }
         let heard = tokens(text)
-        guard !heard.isEmpty, heard.count <= words.count else { return false }
-        // Short fragments must match exactly; longer ones tolerate one ASR substitution.
+        guard !heard.isEmpty else { return false }
         let tolerance = heard.count >= 5 ? 1 : 0
-        return (0...(words.count - heard.count)).contains { start in
-            zip(heard, words[start..<(start + heard.count)]).filter { $0 != $1 }.count <= tolerance
+        for start in words.indices {
+            let candidate = words[start...]
+            if candidate.count >= heard.count,
+               zip(heard, candidate).filter({ $0 != $1 }).count <= tolerance { return true }
+            // Recognition sometimes omits a spoken word or inserts a filler. A single gap
+            // should not turn the rest of a matching phrase into an interruption.
+            guard heard.count >= 5, candidate.first == heard.first else { continue }
+            let prefix = zip(heard, candidate).prefix(while: { $0 == $1 }).count
+            let rest = heard.dropFirst(prefix)
+            let spoken = candidate.dropFirst(prefix)
+            if spoken.dropFirst().starts(with: rest) || spoken.starts(with: rest.dropFirst()) { return true }
         }
+        return false
     }
 }
 

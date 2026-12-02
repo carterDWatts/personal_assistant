@@ -17,6 +17,7 @@ import WatchConnectivity
         super.init()
     }
     private let account = Account.shared
+    private var voice: WatchVoiceConversation?
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -37,12 +38,31 @@ import WatchConnectivity
     }
 
     private func handle(_ request: [String: Any]) async throws -> [String: Any] {
-        guard sample || account.signedIn else { return ["error": "Sign in to Bunny Man on your iPhone.", "signedOut": true] }
+        guard sample || account.signedIn else {
+            voice?.stop(); voice = nil
+            return ["error": "Sign in to Bunny Man on your iPhone.", "signedOut": true]
+        }
         if !sample && !account.registered {
             _ = try await relay.clientRequest("register", ["name": "iPhone"])
             account.registered = true
         }
         switch request["action"] as? String {
+        case "voiceStart":
+            guard let id = request["session"] as? String, UUID(uuidString: id) != nil else { throw AccountError("Invalid watch session.") }
+            voice?.stop()
+            let next = WatchVoiceConversation(id: id, relay: relay)
+            next.onPlaybackInterrupted = { generation in
+                guard WCSession.default.isReachable else { return }
+                WCSession.default.sendMessage(["action": "interrupt", "session": id, "generation": generation],
+                                              replyHandler: nil, errorHandler: nil)
+            }
+            voice = next
+            do { try await next.start() } catch { next.stop(); if voice === next { voice = nil }; throw error }
+            return ["ready": true]
+        case "voiceAudio", "voiceEnd":
+            guard let voice, voice.id == request["session"] as? String else { throw AccountError("Voice ended. Tap Talk to reconnect.") }
+            if request["action"] as? String == "voiceEnd" { voice.stop(); self.voice = nil; return [:] }
+            do { return try voice.exchange(request) } catch { voice.stop(); throw error }
         case "history":
             let snapshot = try await relay.clientRequest("bootstrap", [:])
             let rows = snapshot["history"] as? [[String: Any]] ?? []

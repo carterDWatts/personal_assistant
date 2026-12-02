@@ -42,6 +42,7 @@ targets:
       - path: ../shared/BunnyGlyph.swift
       - path: ../shared/MorningPause.swift
       - path: ../shared/ChatAppearance.swift
+      - path: ../shared/WristAudio.swift
       - path: ../shared/ChatImages.swift
       - path: ../shared/EmailDrafts.swift
       - path: ../shared/MessageInbox.swift
@@ -76,7 +77,7 @@ targets:
   BunnyWatch:
     type: application
     platform: watchOS
-    sources: [Watch, ../shared/BunnyGlyph.swift]
+    sources: [Watch, ../shared/BunnyGlyph.swift, ../shared/WristAudio.swift]
     dependencies:
       - target: BunnyFace
         embed: true
@@ -86,6 +87,11 @@ targets:
         CFBundleDisplayName: Bunny Man
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Talk with Bunny Man using the microphone on your watch.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.carterwatts.assistant.watch.voice
+            CFBundleURLSchemes: [bunnyman-watch]
+        UIBackgroundModes: [audio]
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.carterwatts.assistant
         ITSAppUsesNonExemptEncryption: false

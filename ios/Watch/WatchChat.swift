@@ -21,6 +21,13 @@ struct WristMessage: Identifiable {
     private var generation = UUID()
     private var visible = false
     private let phone = WCSession.default
+    var onPlaybackInterrupted: ((String, Int) -> Void)?
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard message["action"] as? String == "interrupt", let id = message["session"] as? String,
+              let generation = message["generation"] as? Int else { return }
+        Task { @MainActor in self.onPlaybackInterrupted?(id, generation) }
+    }
 
     override init() {
         super.init()
@@ -42,7 +49,15 @@ struct WristMessage: Identifiable {
         Task { @MainActor in self.refresh() }
     }
 
-    private func call(_ request: [String: Any]) async throws -> [String: Any] {
+    func awaitPhone() async throws {
+        for _ in 0..<45 {
+            if phone.activationState == .activated && phone.isReachable { return }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        throw WristError("Bring your signed-in iPhone within reach to talk.")
+    }
+
+    func call(_ request: [String: Any]) async throws -> [String: Any] {
         guard phone.activationState == .activated, phone.isReachable else {
             throw WristError("Bring your paired iPhone within reach, then tap Retry.")
         }
