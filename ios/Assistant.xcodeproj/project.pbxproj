@@ -65,6 +65,7 @@
 		D933E0F46FFAF943751A516F /* MorningPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20E8EB02F163D3815FABDBF /* MorningPause.swift */; };
 		DE85CB8159AB83773B5C0DA4 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09916F194DDAA79391C8ABED /* Chat.swift */; };
 		E1BA9713FE2B53B037D885A2 /* VoicePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31D894A05ED5DBF4515C037 /* VoicePreview.swift */; };
+		E1E8FECDC75AEB6DCBC1DCC4 /* PhotoComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1FE605A6A667D508D20879 /* PhotoComposerTests.swift */; };
 		E7822E63E1E8FC23FFFFAC2E /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED986764FEC8C073175A88FF /* Account.swift */; };
 		EC3C740A01AD6FD1D948F530 /* ReplayPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA74C70DCFB1C3907F0518B0 /* ReplayPermissions.swift */; };
 		EE9216F83EB6C27128BF741E /* MeetingLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E754706456EF715BD3B754B /* MeetingLibrary.swift */; };
@@ -200,6 +201,7 @@
 		F4634B80CE2EA2FAE8D3546E /* SpotifyCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyCommand.swift; sourceTree = "<group>"; };
 		F6B67C77743943FA1B0424C4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FE1E7DC00C8E768658B15BA8 /* Look.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Look.swift; sourceTree = "<group>"; };
+		FE1FE605A6A667D508D20879 /* PhotoComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoComposerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -219,6 +221,7 @@
 			children = (
 				8AE9B7CCF1325F7B5BDF7691 /* AlarmUITests.swift */,
 				F2F12477FC94F3ED3D826B6C /* EmailReviewTests.swift */,
+				FE1FE605A6A667D508D20879 /* PhotoComposerTests.swift */,
 				CA74C70DCFB1C3907F0518B0 /* ReplayPermissions.swift */,
 			);
 			path = AssistantUITests;
@@ -678,6 +681,7 @@
 			files = (
 				662D45019A7E7AB5B959E287 /* AlarmUITests.swift in Sources */,
 				66FF56AE21030B2A105C6BB2 /* EmailReviewTests.swift in Sources */,
+				E1E8FECDC75AEB6DCBC1DCC4 /* PhotoComposerTests.swift in Sources */,
 				EC3C740A01AD6FD1D948F530 /* ReplayPermissions.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -16,6 +16,7 @@ import AVFoundation
     func close()
     /// Connection setup for the host. Credentials go only through these, never through send.
     func clientRequest(_ action: String, _ args: [String: Any]) async throws -> [String: Any]
+    func imageURL(_ id: String) async throws -> URL
     func reminderRequest(_ action: String, _ args: [String: Any]) async throws -> [String: Any]
     func importPart(_ args: [String: Any]) async throws
     func imports() async throws -> [[String: Any]]
@@ -27,6 +28,12 @@ import AVFoundation
 }
 
 extension Transport {
+    func imageURL(_ id: String) async throws -> URL {
+        let result = try await clientRequest("image", ["operation": "get", "id": id])
+        guard let value = result["url"] as? String, let url = URL(string: value), url.scheme == "https" else { throw ImageError.invalid }
+        return url
+    }
+
     func receivedReply() {}
     func continueMorning(after turn: String, speech: Bool) {}
 }
@@ -44,11 +51,22 @@ func isoDate(_ date: Date) -> String {
     private var reply: Task<Void, Never>?
     private var turn = 0
     private var history: [[String: Any]] = []
+    private var samplePhotos: [String: URL] = [:]
+    func imageURL(_ id: String) async throws -> URL {
+        guard let url = samplePhotos[id] else { throw ImageError.invalid }
+        return url
+    }
     private var sampleEmailState = "draft"
     private var watchSubmission: String?
     private var watchBusy = false
     func clientRequest(_ action: String, _ args: [String: Any]) async throws -> [String: Any] {
         switch action {
+        case "image":
+            guard args["operation"] as? String == "upload", let id = args["id"] as? String,
+                  let jpeg = args["data"] as? String, let url = URL(string: "data:image/jpeg;base64," + jpeg)
+            else { throw ImageError.invalid }
+            samplePhotos[id] = url
+            return ["id": id]
         case "bootstrap":
             let rows = history.enumerated().map { index, row in row.merging(["id": index + 1]) { _, id in id } }
             var snapshot: [String: Any] = ["history": rows, "cursor": rows.count]
@@ -121,7 +139,7 @@ func isoDate(_ date: Date) -> String {
         if ProcessInfo.processInfo.arguments.contains("--offline-check") {
             emit(["type": "status", "text": "Offline"]); return
         }
-        if clear { history = [] }
+        if clear { history = []; samplePhotos.removeAll() }
         emit(["type": "history", "messages": history])
         emit(["type": "status", "text": "Connecting…"])
         Task { [weak self] in
@@ -135,6 +153,12 @@ func isoDate(_ date: Date) -> String {
                 emit(["type": "connection_required", "action": provider + "_connect", "message": "This service needs to be connected on this host."])
             }
         }
+    }
+
+    func sendImages(_ text: String, id: UUID, model: String?, images: [String]) {
+        send(text, id: id, speech: false, model: model, mode: "talk", notification: nil)
+        history[history.count - 1]["payload"] = ["images": images]
+        emit(["type": "images_saved", "images": images])
     }
 
     func send(_ text: String, id: UUID, speech: Bool, model: String?, mode: String, notification: [String: String]?) {

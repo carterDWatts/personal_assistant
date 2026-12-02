@@ -81,6 +81,8 @@ struct Composer: View {
     @ObservedObject var chat: Chat
     let palette: Palette
     @FocusState private var focused: Bool
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var hasDraft: Bool {
         !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.pendingImages.isEmpty
@@ -91,22 +93,19 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PendingImageStrip(images: $chat.pendingImages, error: chat.imageError)
-            Text(chat.draft.isEmpty ? " " : chat.draft + " ")
-                .font(.body).lineLimit(1...6).fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).hidden()
-                .overlay(alignment: .topLeading) {
-                    TextEditor(text: $chat.draft).font(.body).foregroundStyle(palette.ink)
-                        .scrollContentBackground(.hidden).focused($focused)
-                        .accessibilityLabel("Message")
-                    .overlay(alignment: .topLeading) {
-                        if chat.draft.isEmpty {
-                            Text("Message \(AssistantIdentity.name)…").foregroundStyle(palette.muted)
-                                .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
-                        }
-                    }
-                }
-                .padding(.horizontal, 10)
+            if !chat.pendingImages.isEmpty || !chat.imageError.isEmpty {
+                PendingImageStrip(images: $chat.pendingImages, error: chat.imageError,
+                                  thumbnailSize: heightClass == .compact ? 60 : 96)
+                    .disabled(chat.busy)
+                    .padding(.horizontal, 5).padding(.top, 4).padding(.bottom, 5)
+            }
+            TextField("Message \(AssistantIdentity.name)…", text: $chat.draft, axis: .vertical)
+                .font(.body).foregroundStyle(palette.ink)
+                .lineLimit(1...(heightClass == .compact ? 3 : typeSize.isAccessibilitySize ? 5 : 9))
+                .fixedSize(horizontal: false, vertical: true)
+                .textFieldStyle(.plain).focused($focused)
+                .accessibilityLabel("Message").accessibilityIdentifier("chat-composer-input")
+                .padding(.horizontal, 14).padding(.vertical, 8)
             HStack(spacing: 4) {
                 ImageAttachmentPicker(images: $chat.pendingImages, error: $chat.imageError).disabled(chat.busy)
                 Menu {
@@ -539,14 +538,28 @@ struct ConversationView: View {
                     if index == 0 || !Calendar.current.isDate(chat.messages[index - 1].at, inSameDayAs: message.at) {
                         DayMarker(date: message.at, palette: palette)
                     }
-                    MessageRow(onReply: { chat.reply(to: message) }, message: message, palette: palette).equatable().padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(message.id == chat.focusedMessage ? palette.accent : .clear, lineWidth: 1))
-                        .overlay(alignment: .topTrailing) {
-                            if message.databaseID != nil && message.databaseID == chat.selectedInboxMessageID {
-                                Button { chat.cancelInboxReply() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(palette.muted).padding(4).background(palette.background, in: Circle()) }
-                                    .buttonStyle(.plain).disabled(chat.busy).accessibilityLabel("Cancel notification reply")
-                            }
-                        }.id(message.id)
-                    MessageImages(ids: message.images, load: chat.imageURL)
+                    VStack(alignment: message.role == "user" ? .trailing : .leading, spacing: 5) {
+                        if message.role == "user" {
+                            MessageImages(ids: message.images, alignment: .trailing, load: chat.imageURL)
+                        }
+                        if !message.text.isEmpty || message.pending || message.images.isEmpty {
+                            MessageRow(onReply: { chat.reply(to: message) }, message: message, palette: palette)
+                                .equatable()
+                        }
+                        if message.role != "user" {
+                            MessageImages(ids: message.images, load: chat.imageURL)
+                                .padding(.leading, 32)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: message.role == "user" ? .trailing : .leading)
+                    .padding(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(message.id == chat.focusedMessage ? palette.accent : .clear, lineWidth: 1))
+                    .overlay(alignment: .topTrailing) {
+                        if message.databaseID != nil && message.databaseID == chat.selectedInboxMessageID {
+                            Button { chat.cancelInboxReply() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(palette.muted).padding(4).background(palette.background, in: Circle()) }
+                                .buttonStyle(.plain).disabled(chat.busy).accessibilityLabel("Cancel notification reply")
+                        }
+                    }.id(message.id)
                     ForEach(message.emailDrafts, id: \.self) { id in
                         EmailDraftPreview(id: id, request: chat.emailRequest) {
                             chat.emailDraftID = id; chat.showEmailDrafts = true

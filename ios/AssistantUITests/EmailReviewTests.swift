@@ -30,7 +30,7 @@ final class EmailReviewTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["Sample checking"].exists)
         app.buttons["Close money"].tap()
-        XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.composerInput.waitForExistence(timeout: 5))
     }
 
     func testMoneyShowsBalancesAndStalenessWithoutOpeningChat() {
@@ -88,7 +88,7 @@ final class EmailReviewTests: XCTestCase {
         XCTAssertTrue(talk.waitForExistence(timeout: 15))
         talk.tap()
         app.buttons["Type instead"].tap()
-        let input = app.textViews["Message"]
+        let input = app.composerInput
         input.tap(); input.typeText("Please draft an email.")
         app.buttons["Send message"].tap()
         app.buttons["End the voice conversation"].tap()
@@ -100,7 +100,7 @@ final class EmailReviewTests: XCTestCase {
 
     func testStopReplyStillCancelsGeneration() {
         let app = XCUIApplication(); app.launchArguments = ["--sample", "--slow-reply-check", "-draft", ""]; app.launch()
-        let input = app.textViews["Message"]
+        let input = app.composerInput
         XCTAssertTrue(input.waitForExistence(timeout: 15))
         input.tap(); input.typeText("Please draft an email.")
         app.buttons["Send message"].tap()
@@ -123,7 +123,7 @@ final class EmailReviewTests: XCTestCase {
         app.launch()
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["What should I get done before lunch?"].exists)
-        XCTAssertTrue(app.textViews["Message"].exists)
+        XCTAssertTrue(app.composerInput.exists)
     }
 
     func testReplyNotificationReturnsToChatInsteadOfInbox() {
@@ -140,7 +140,7 @@ final class EmailReviewTests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 30))
         alert.tap()
         XCTAssertTrue(app.buttons["More options"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.textViews["Message"].exists)
+        XCTAssertTrue(app.composerInput.exists)
         XCTAssertFalse(app.staticTexts["A few things I wanted to share."].exists)
         XCTAssertTrue(app.staticTexts["What should I get done before lunch?"].exists)
     }
@@ -211,7 +211,7 @@ final class EmailReviewTests: XCTestCase {
         talk.tap()
         XCTAssertTrue(app.staticTexts["My usual voice is temporarily unavailable. You can still type."].waitForExistence(timeout: 5))
         XCTAssertTrue(talk.exists)
-        XCTAssertTrue(app.textViews["Message"].exists)
+        XCTAssertTrue(app.composerInput.exists)
     }
 
     func testRecordingCanChoosePhotosWithoutLeavingChat() {
@@ -235,12 +235,12 @@ final class EmailReviewTests: XCTestCase {
         XCTAssertTrue(app.buttons["Import recording"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Pause"].exists)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.composerInput.waitForExistence(timeout: 5))
     }
 
     func testSendingKeepsLatestReplyVisibleAfterKeyboardCollapses() {
         let app = XCUIApplication(); app.launchArguments = ["--sample", "--scroll-stress", "-draft", ""]; app.launch()
-        let input = app.textViews["Message"]
+        let input = app.composerInput
         XCTAssertTrue(input.waitForExistence(timeout: 15))
         input.tap()
         input.typeText("First line.\nSecond line.\nThird line.\nFourth line.\nFifth line.\nSixth line.")
@@ -269,7 +269,7 @@ final class EmailReviewTests: XCTestCase {
 
     func testLongDraftRemainsEditableAndScrolls() {
         let app = XCUIApplication(); app.launchArguments = ["--sample", "-draft", ""]; app.launch()
-        let input = app.textViews["Message"]
+        let input = app.composerInput
         XCTAssertTrue(input.waitForExistence(timeout: 15))
         input.tap()
         let draft = (1...20).map { "Line \($0) of this longer message." }.joined(separator: "\n")
@@ -330,7 +330,7 @@ final class EmailReviewTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Attach photos"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Email drafts"].exists)
-        let input = app.textViews["Message"]
+        let input = app.composerInput
         input.tap(); input.typeText("Write an email")
         app.buttons["Send message"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))

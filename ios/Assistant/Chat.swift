@@ -178,11 +178,7 @@ func plain(_ value: Any?) -> String {
     @Published var pendingImages: [PendingImage] = []
     @Published var imageError = ""
     func imageRequest(_ args: [String: Any]) async throws -> [String: Any] { try await transport.clientRequest("image", args) }
-    func imageURL(_ id: String) async throws -> URL {
-        let result = try await imageRequest(["operation": "get", "id": id])
-        guard let value = result["url"] as? String, let url = URL(string: value), url.scheme == "https" else { throw ImageError.invalid }
-        return url
-    }
+    func imageURL(_ id: String) async throws -> URL { try await transport.imageURL(id) }
     @Published var showEmailDrafts = false
     var emailDraftID: String?
     func emailRequest(_ args: [String: Any]) async throws -> [String: Any] { try await transport.clientRequest("email", args) }

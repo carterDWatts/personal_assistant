@@ -12,6 +12,7 @@ struct PendingImage: Identifiable {
     let id = UUID()
     let name: String
     let data: Data
+    let thumbnail: CGImage
     init(data: Data, name: String) throws {
         guard data.count <= 30_000_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -20,6 +21,10 @@ struct PendingImage: Identifiable {
         guard let target = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { throw ImageError.invalid }
         CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
         guard CGImageDestinationFinalize(target), out.length <= 4_000_000 else { throw ImageError.invalid }
+        thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 320
+        ] as CFDictionary) ?? image
         self.data = out as Data; self.name = String(name.prefix(150))
     }
     var upload: [String: Any] { ["operation": "upload", "id": id.uuidString.lowercased(), "name": name, "mime": "image/jpeg", "data": data.base64EncodedString()] }
@@ -82,39 +87,54 @@ struct ImageAttachmentPicker: View {
 struct PendingImageStrip: View {
     @Binding var images: [PendingImage]
     let error: String
+    var thumbnailSize: CGFloat = 96
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !images.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(images) { image in
-                            VStack(spacing: 4) {
-                                #if os(iOS)
-                                if let native = UIImage(data: image.data) { Image(uiImage: native).resizable().scaledToFill().frame(width: 64, height: 64).clipped() }
-                                #else
-                                if let native = NSImage(data: image.data) { Image(nsImage: native).resizable().scaledToFill().frame(width: 64, height: 64).clipped() }
-                                #endif
-                                Button("Remove", systemImage: "xmark") { images.removeAll { $0.id == image.id } }.font(.caption)
-                            }
+                    HStack(spacing: 8) {
+                        ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
+                            Image(decorative: image.thumbnail, scale: 1)
+                                .resizable().scaledToFill().frame(width: thumbnailSize, height: thumbnailSize)
+                                .clipShape(.rect(cornerRadius: 15))
+                                .overlay(alignment: .topTrailing) {
+                                    Button { images.removeAll { $0.id == image.id } } label: {
+                                        Image(systemName: "xmark").font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white).frame(width: 24, height: 24)
+                                            .background(.black.opacity(0.72), in: Circle())
+                                            .padding(5).frame(width: 44, height: 44, alignment: .topTrailing)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Remove photo \(index + 1)")
+                                }
                         }
                     }
                 }
+                .scrollIndicators(.hidden)
             }
             if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
-        }.padding(.horizontal, 18)
+        }
     }
 }
 
 struct MessageImages: View {
     let ids: [String]
+    var alignment: Alignment = .leading
     let load: (String) async throws -> URL
     var body: some View {
-        ForEach(ids, id: \.self) { id in StoredImage(id: id, load: load) }
+        ForEach(ids, id: \.self) { id in StoredImage(id: id, alignment: alignment, load: load) }
     }
 }
 private struct StoredImage: View {
     let id: String
+    let alignment: Alignment
     let load: (String) async throws -> URL
+    #if os(iOS)
+    private let bounds = CGSize(width: 246, height: 204)
+    #else
+    private let bounds = CGSize(width: 340, height: 300)
+    #endif
     @State private var url: URL?
     @State private var error = false
     @State private var enlarged = false
@@ -122,7 +142,14 @@ private struct StoredImage: View {
         Group {
             if let url {
                 AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().scaledToFit().frame(maxWidth: 340, maxHeight: 300).onTapGesture { enlarged = true } }
+                    if let image = phase.image {
+                        Button { enlarged = true } label: {
+                            image.resizable().scaledToFit()
+                                .clipShape(.rect(cornerRadius: 16))
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Open photo")
+                        .frame(maxWidth: bounds.width, maxHeight: bounds.height, alignment: alignment)
+                    }
                     else if phase.error != nil { Button("Reload image") { Task { await refresh() } } }
                     else { ProgressView() }
                 }
@@ -134,5 +161,9 @@ private struct StoredImage: View {
             VStack { HStack { Spacer(); Button("Done") { enlarged = false } }; if let url { AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { ProgressView() } } }.padding()
         }
     }
-    private func refresh() async { do { url = try await load(id); error = false } catch { self.error = true } }
+    private func refresh() async {
+        url = nil; error = false
+        do { url = try await load(id) }
+        catch { self.error = true }
+    }
 }
