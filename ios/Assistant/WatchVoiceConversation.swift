@@ -14,9 +14,11 @@ import Speech
     private var watchdog: Task<Void, Never>?
     private var followUp = VoiceTurn()
     private var generation = 0
+    private var lastReply: [String: Any]?
     private var lastPacket = 0
     private var lastSeen = Date()
-    private var stopped = false
+    private(set) var stopped = false
+    var linkExpired: Bool { Date().timeIntervalSince(lastSeen) > 35 }
     private var failure: String?
     private var recording: WatchRecording?
     private var clips: [(data: Data, text: String)] = []
@@ -44,7 +46,7 @@ import Speech
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled, let self else { return }
-                if Date().timeIntervalSince(self.lastSeen) > 12 { self.fail("The watch connection ended. Tap Talk to reconnect."); return }
+                if self.linkExpired { self.fail("The watch connection ended. Tap Talk to reconnect."); return }
             }
         }
     }
@@ -123,7 +125,7 @@ import Speech
                 default: break
                 }
             }
-            if Date().timeIntervalSince(lastEvent) > 120 { throw AccountError("The reply timed out. Your conversation is saved.") }
+            if Date().timeIntervalSince(lastEvent) > 350 { throw AccountError("The reply timed out. Your conversation is saved.") }
             if !ended || (!speechEnded && version == generation), page["has_more"] as? Bool != true {
                 try await Task.sleep(for: .milliseconds(90))
             }
@@ -132,14 +134,17 @@ import Speech
 
     func exchange(_ message: [String: Any]) throws -> [String: Any] {
         if let failure { throw AccountError(failure) }
-        guard !stopped, Date().timeIntervalSince(lastSeen) < 12,
-              let seq = message["seq"] as? Int, seq == lastPacket + 1,
+        guard !stopped, !linkExpired,
+              let seq = message["seq"] as? Int,
               let bytes = message["pcm"] as? Data else { throw AccountError("The watch audio connection was interrupted. Tap Talk to reconnect.") }
+        if seq == lastPacket, let lastReply { lastSeen = Date(); return lastReply }
+        guard seq == lastPacket + 1 else { throw AccountError("Watch audio packets arrived out of order.") }
         lastPacket = seq; lastSeen = Date()
         if message["interrupt"] as? Bool == true {
             takeFloor()
             if let turn, followUp.interrupt(busy: true) { cancel(turn) }
         }
+        if let available = message["captureReady"] as? Bool { recognition.setWatchInputAvailable(available) }
         if message["playing"] as? Bool != true { recognition.watchFinishedPlaying() }
         if let chunk = message["recording"] as? Data {
             guard let recording, bytes.isEmpty else { throw AccountError("Unexpected watch recording.") }
@@ -169,6 +174,7 @@ import Speech
             }
         }
         reply["finished"] = recording == nil && work == nil && clips.isEmpty
+        lastReply = reply
         return reply
     }
 

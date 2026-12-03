@@ -369,3 +369,25 @@ test('device and location requests retain the authenticated owner and device', a
     assert.equal(calls,2);
   }
 });
+
+test('watch audio diagnostics require a registered device and log only route information', async t => {
+  let allow = false;
+  const log = t.mock.method(console, 'info', () => {});
+  const run = handler(config, async (url, options) => {
+    if (String(url).endsWith('/auth/v1/user')) return Response.json({id:owner});
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.p_user,owner);
+    assert.equal(body.p_device,device);
+    return allow ? Response.json([]) : Response.json({message:'device_denied'},{status:403});
+  });
+  const event = {at:123, code:561210739, stage:'activate', privateText:'example-private-words'};
+  const send = (stage: string) => run(request({action:'watch_diagnostics',device_id:device,
+    args:{session:owner,build:1401,events:[{...event, stage}]}}));
+  assert.equal((await send('activate')).status,403);
+  assert.equal(log.mock.callCount(),0);
+  allow = true;
+  assert.equal((await send('arbitrary content')).status,400);
+  assert.equal((await send('activate')).status,200);
+  assert.equal(log.mock.callCount(),1);
+  assert.deepEqual(JSON.parse(String(log.mock.calls[0].arguments[1])).events,[{at:123,code:561210739,stage:'activate'}]);
+});

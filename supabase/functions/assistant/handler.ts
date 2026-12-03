@@ -1,8 +1,8 @@
 import { imageRequest } from './images.ts';
-import { connection, connectionActions } from './connections.ts';
+import { connection, connectionActions, store } from './connections.ts';
 // Authentication is checked with Auth before the privileged RPC receives a user ID.
 export type Config = { url: string; publicUrl?: string; anonKey: string; serviceKey: string; identity?: { name: string }; credentialKey?: string; plaid?: {id?: string; secret?: string; environment: string}; oauthApps?: Record<string, {id?: string; secret?: string}>; };
-const actions = new Set(["location_reminders", "device_command", "reply_seen", "work_updates", "start_routine", "continue_morning", "alarm_sync", "alarm_receipt", "inbox", "inbox_open", "inbox_cancel", "image", "email","register", "bootstrap", "submit", "cancel", "events", "revoke", "clear", "import_part", "imports", "push_register", "reminder_action", "reminders", "notification_message"]);
+const actions = new Set(["watch_diagnostics", "location_reminders", "device_command", "reply_seen", "work_updates", "start_routine", "continue_morning", "alarm_sync", "alarm_receipt", "inbox", "inbox_open", "inbox_cancel", "image", "email","register", "bootstrap", "submit", "cancel", "events", "revoke", "clear", "import_part", "imports", "push_register", "reminder_action", "reminders", "notification_message"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -61,6 +61,22 @@ export async function execute(config: Config, userId: string, input: any, fetche
     return reply({ error: "invalid_request" }, 400);
   }
   if (input.action !== 'image' && new TextEncoder().encode(JSON.stringify(input)).length > 140_000) return reply({error:'request_too_large'},400);
+  if (input.action === 'watch_diagnostics') {
+    const {session, build, events} = input.args ?? {};
+    const stages = ['configure','activate','engine','input','output','frames','ready','interruption','mediaLost','mediaReset','configuration','stalled','link','ended'];
+    if (typeof session !== 'string' || !uuid.test(session) || !Number.isSafeInteger(build) || build < 0 ||
+        !Array.isArray(events) || !events.length || events.length > 16 ||
+        !events.every(e => e && stages.includes(e.stage) && Number.isSafeInteger(e.at) && Number.isSafeInteger(e.code))) {
+      return reply({error:'invalid_request'},400);
+    }
+    try { await store(config,userId,input.device_id,'list',{},fetcher); }
+    catch (error) {
+      const denied = error instanceof Error && ['account_denied','device_denied'].includes(error.message);
+      return reply({error:denied ? 'device_denied' : 'service_unavailable'},denied ? 403 : 503);
+    }
+    console.info('watch_audio', JSON.stringify({session, build, events:events.map(({stage, code, at}: {stage: string; code: number; at: number}) => ({stage, code, at}))}));
+    return reply({received:true});
+  }
   if (connectionActions.has(input.action)) {
     try { return reply(await connection(config,userId,input,fetcher)); }
     catch (error) {

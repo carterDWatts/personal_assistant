@@ -60,7 +60,6 @@
 		AD7B8FE53C14B4347F62EA2F /* MessageInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAB04523BA9C8692E160214 /* MessageInbox.swift */; };
 		AF2DE7A02ACDE9D30C775CC7 /* voice-british.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 54BD312561001569101CE03D /* voice-british.m4a */; };
 		B403B2A6D2BC76CE0A4CFB08 /* VoiceReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B41DB425B0C177CC55CDA9A0 /* VoiceReplay.swift */; };
-		B575305D80CEBFC1D56A323F /* WristSystemVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E138DB50EF47256C30E6ACB0 /* WristSystemVoice.swift */; };
 		BC84ECD4FDE1408C3E8735EA /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1E7DC00C8E768658B15BA8 /* Look.swift */; };
 		C2EEA43C880AAEC9BD99CDF9 /* BunnyWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 59843A4D9760A7D370A5F13E /* BunnyWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CA24510F1F5E93FDAE862DA4 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAD2018EE3CC52D3D8588EDC /* App.swift */; };
@@ -212,7 +211,6 @@
 		D99199ACF22662B6F3091E57 /* WatchChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChat.swift; sourceTree = "<group>"; };
 		DAD2018EE3CC52D3D8588EDC /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		DCE622D07F21DB8741ABAEB6 /* interrupt.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = interrupt.wav; sourceTree = "<group>"; };
-		E138DB50EF47256C30E6ACB0 /* WristSystemVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WristSystemVoice.swift; sourceTree = "<group>"; };
 		E146C3DCB0D3D0C37A4F23F3 /* WristAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WristAudio.swift; sourceTree = "<group>"; };
 		E20E8EB02F163D3815FABDBF /* MorningPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningPause.swift; sourceTree = "<group>"; };
 		EAE1E5802A970225EF869C0B /* ReplyState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyState.swift; sourceTree = "<group>"; };
@@ -391,7 +389,6 @@
 				99332D2419D8B1EAF9CF92CD /* BunnyWatch.swift */,
 				F6B67C77743943FA1B0424C4 /* Info.plist */,
 				D99199ACF22662B6F3091E57 /* WatchChat.swift */,
-				E138DB50EF47256C30E6ACB0 /* WristSystemVoice.swift */,
 				71BF7216425CB9A64AA3263C /* WristVoice.swift */,
 			);
 			path = Watch;
@@ -731,7 +728,6 @@
 				8BAF68528BBB5CF3F74D0D23 /* BunnyWatch.swift in Sources */,
 				7D3D8B007F350E2844363C47 /* WatchChat.swift in Sources */,
 				A18D023B1CFEF7280EA9BB88 /* WristAudio.swift in Sources */,
-				B575305D80CEBFC1D56A323F /* WristSystemVoice.swift in Sources */,
 				8E29D4E172FE97CA20719F85 /* WristVoice.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

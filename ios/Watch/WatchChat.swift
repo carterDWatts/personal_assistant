@@ -9,7 +9,7 @@ struct WristMessage: Identifiable {
     }
 }
 
-@MainActor final class WatchChat: NSObject, ObservableObject, WCSessionDelegate {
+@MainActor final class WatchChat: NSObject, ObservableObject, WCSessionDelegate, WristVoiceLink {
     @Published private(set) var messages: [WristMessage] = []
     @Published private(set) var waiting = false
     @Published private(set) var loading = true
@@ -29,6 +29,22 @@ struct WristMessage: Identifiable {
         Task { @MainActor in self.onPlaybackInterrupted?(id, generation) }
     }
 
+    private var audioReport: [String: Any] = [:]
+
+    func reportAudio(session: String, stage: String, code: Int) {
+        var events = audioReport["session"] as? String == session ? audioReport["events"] as? [[String: Any]] ?? [] : []
+        if let last = events.last, last["stage"] as? String == stage, last["code"] as? Int == code { return }
+        events.append(["stage": stage, "code": code, "at": Int(Date().timeIntervalSince1970)])
+        audioReport = ["session": session, "events": Array(events.suffix(16)),
+                       "build": Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0]
+        flushAudioReport()
+    }
+
+    private func flushAudioReport() {
+        guard phone.activationState == .activated, !audioReport.isEmpty else { return }
+        try? phone.updateApplicationContext(["watchAudio": audioReport])
+    }
+
     override init() {
         super.init()
         phone.delegate = self
@@ -42,7 +58,7 @@ struct WristMessage: Identifiable {
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in self.refresh() }
+        Task { @MainActor in self.flushAudioReport(); self.refresh() }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
@@ -50,22 +66,36 @@ struct WristMessage: Identifiable {
     }
 
     func awaitPhone() async throws {
-        for _ in 0..<45 {
-            if phone.activationState == .activated && phone.isReachable { return }
-            try await Task.sleep(for: .milliseconds(120))
+        while phone.activationState != .activated || !phone.isReachable {
+            try await Task.sleep(for: .milliseconds(250))
         }
-        throw WristError("Bring your signed-in iPhone within reach to talk.")
+        try Task.checkCancellation()
     }
 
     func call(_ request: [String: Any]) async throws -> [String: Any] {
+        let action = request["action"] as? String
+        if action == "voiceStart" || action == "voiceAudio" {
+            while true {
+                try await awaitPhone()
+                do { return try await deliver(request) }
+                catch let error as NSError where error.domain == WCErrorDomain &&
+                    [WCError.Code.notReachable, .deliveryFailed, .messageReplyTimedOut, .sessionNotActivated].contains(where: { $0.rawValue == error.code }) {
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+            }
+        }
         guard phone.activationState == .activated, phone.isReachable else {
             throw WristError("Bring your paired iPhone within reach, then tap Retry.")
         }
-        return try await withCheckedThrowingContinuation { continuation in
+        return try await deliver(request)
+    }
+
+    private func deliver(_ request: [String: Any]) async throws -> [String: Any] {
+        try await withCheckedThrowingContinuation { continuation in
             phone.sendMessage(request, replyHandler: { reply in
                 if let text = reply["error"] as? String { continuation.resume(throwing: WristError(text, signedOut: reply["signedOut"] as? Bool == true)) }
                 else { continuation.resume(returning: reply) }
-            }, errorHandler: { _ in continuation.resume(throwing: WristError("Lost the connection to your iPhone. Tap Retry.")) })
+            }, errorHandler: { continuation.resume(throwing: $0) })
         }
     }
 

@@ -142,6 +142,7 @@ private final class Capture: @unchecked Sendable {
     }
 
     private var watchInput = false
+    private var watchInputPaused = false
 
     /// The paired watch owns the audio session. Only recognition runs on the phone.
     func beginWatchInput() throws {
@@ -155,6 +156,24 @@ private final class Capture: @unchecked Sendable {
         listen()
         guard active else { throw AccountError("Speech recognition is unavailable on your iPhone.") }
         renewRecognitionWhenIdle()
+    }
+
+    func setWatchInputAvailable(_ available: Bool) {
+        let paused = !available
+        guard watchInput, active, watchInputPaused != paused else { return }
+        watchInputPaused = paused
+        if available {
+            heardAt = Date()
+            recognitionFailures = 0
+            listen(preservingUtterance: !transcript.isEmpty)
+            if !transcript.isEmpty { armEndpoint() }
+        } else {
+            listening = UUID()
+            endpoint?.cancel(); interruptionCheck?.cancel()
+            capture.attach(nil)
+            task?.cancel(); task = nil
+            request?.endAudio(); request = nil
+        }
     }
 
     func feedWatchInput(_ bytes: Data) throws {
@@ -296,7 +315,7 @@ private final class Capture: @unchecked Sendable {
     }
 
     private func listen(preservingUtterance: Bool = false) {
-        guard active, !muted else { return }
+        guard active, !muted, !watchInputPaused else { return }
         draft.restart(preserving: preservingUtterance)
         interruptionCheck?.cancel(); interruptionCheck = nil
         listening = UUID()
@@ -601,7 +620,7 @@ private final class Capture: @unchecked Sendable {
         if wasActive && usesMicrophone { engine.inputNode.removeTap(onBus: 0) }
         engine.stop()
         if wasActive && !watchInput { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
-        watchInput = false
+        watchInput = false; watchInputPaused = false
         transcript = ""; inputLevel = 0; muted = false
     }
 

@@ -34,21 +34,30 @@ import XCTest
         defer { session.stop(); relay.close() }
         try await session.start()
 
-        var input = try recording("input")
+        let first = try recording("input")
+        var input = first
         let interruption = try recording("interrupt")
         var reply = Data(), heardReplies = 0, playing = false
         var firstGeneration: Int?
+        var unavailablePackets = 3
         var interruptNextPacket = false
         var clearedPlayback = false
         let clock = ContinuousClock()
         var deadline = clock.now
         for seq in 1...350 {
-            let count = min(input.count, 2560) // 80 ms of watch microphone audio
+            let captureReady = unavailablePackets == 0
+            if !captureReady { unavailablePackets -= 1 }
+            let count = captureReady ? min(input.count, 2560) : 0 // 80 ms of watch microphone audio
             var packet = Data(input.prefix(count))
             input.removeFirst(count)
             packet.append(Data(count: 2560 - count))
-            let response = try session.exchange(["seq": seq, "pcm": interruptNextPacket ? Data() : packet,
-                                                 "playing": playing, "canPlay": !interruptNextPacket, "interrupt": interruptNextPacket])
+            let request: [String: Any] = ["seq": seq, "pcm": interruptNextPacket || !captureReady ? Data() : packet, "captureReady": captureReady,
+                                          "playing": playing, "canPlay": !interruptNextPacket, "interrupt": interruptNextPacket]
+            let response = try session.exchange(request)
+            if response["audio"] != nil {
+                let retry = try session.exchange(request)
+                XCTAssertEqual(retry["audio"] as? Data, response["audio"] as? Data)
+            }
             interruptNextPacket = false
             let generation = try XCTUnwrap(response["generation"] as? Int)
             if let firstGeneration, playing, generation > firstGeneration {
@@ -61,7 +70,14 @@ import XCTest
                 XCTAssertEqual(reply, expected)
                 XCTAssertGreaterThan(try HostedClip.decode(reply).frameLength, 0)
                 heardReplies += 1
-                if heardReplies == 2 { break }
+                if heardReplies == 2 && !tapToInterrupt {
+                    playing = false
+                    unavailablePackets = 4
+                    input = first
+                    reply.removeAll()
+                    continue
+                }
+                if heardReplies >= 2 { break }
                 firstGeneration = generation
                 reply.removeAll()
                 playing = true
@@ -70,12 +86,12 @@ import XCTest
             deadline += .milliseconds(80)
             try await clock.sleep(until: deadline)
         }
-        XCTAssertEqual(heardReplies, 2)
+        XCTAssertEqual(heardReplies, tapToInterrupt ? 2 : 3)
         XCTAssertTrue(clearedPlayback)
         XCTAssertEqual(interruptedGenerations.count, 1)
         let boot = try await relay.clientRequest("bootstrap", [:])
         let turns = (boot["history"] as? [[String: Any]])?.filter { $0["role"] as? String == "user" }
-        XCTAssertEqual(turns?.count, 2)
+        XCTAssertEqual(turns?.count, tapToInterrupt ? 2 : 3)
         XCTAssertTrue((turns?.first?["content"] as? String)?.lowercased().contains("one short greeting") == true)
     }
 

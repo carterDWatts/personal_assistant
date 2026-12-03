@@ -48,4 +48,18 @@ enum HostedClip {
         try audio.read(into: buffer)
         return buffer
     }
+
+    static func convert(_ audio: AVAudioPCMBuffer, to output: AVAudioFormat) throws -> AVAudioPCMBuffer {
+        if audio.format == output { return audio }
+        guard let converter = AVAudioConverter(from: audio.format, to: output),
+              let pcm = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: UInt32(Double(audio.frameLength) * output.sampleRate / audio.format.sampleRate) + 64)
+        else { throw URLError(.cannotDecodeContentData) }
+        var supplied = false, error: NSError?
+        converter.convert(to: pcm, error: &error) { _, status in
+            if supplied { status.pointee = .endOfStream; return nil }
+            supplied = true; status.pointee = .haveData; return audio
+        }
+        guard error == nil, pcm.frameLength > 0 else { throw URLError(.cannotDecodeContentData) }
+        return pcm
+    }
 }

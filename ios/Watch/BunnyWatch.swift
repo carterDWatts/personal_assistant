@@ -18,9 +18,6 @@ import SwiftUI
                             if !voice.partial.isEmpty {
                                 Text(voice.partial).font(.footnote).lineLimit(3).truncationMode(.head).privacySensitive()
                             }
-                            if voice.canInterruptByTap {
-                                Button("Talk now", action: voice.interruptPlayback)
-                            }
                             Button("End conversation", systemImage: "phone.down.fill") { voice.stop() }
                                 .tint(.red)
                         }
@@ -28,13 +25,6 @@ import SwiftUI
                         ScrollView {
                             Text(voice.problem).font(.footnote)
                             Button("Try again") { voice.start(using: chat) }
-                            TextFieldLink(prompt: Text("Message Bunny Man")) {
-                                Label("Dictate or type", systemImage: "mic")
-                            } onSubmit: { text in
-                                voice.dismissProblem()
-                                if text.count > 4000 { tooLong = true } else { chat.ask(text) }
-                            }
-                            .disabled(chat.waiting || chat.sending)
                             Button("Back to chat") { voice.dismissProblem() }
                         }
                     } else {

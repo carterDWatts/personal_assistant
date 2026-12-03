@@ -18,6 +18,37 @@ import WatchConnectivity
     }
     private let account = Account.shared
     private var voice: WatchVoiceConversation?
+    private var startingVoice: Task<Void, Error>?
+
+    private var reporting = false
+
+    // WatchConnectivity retains the latest snapshot even if the phone was suspended.
+    private func uploadAudioReport() async {
+        guard !reporting, !sample, account.signedIn, account.registered else { return }
+        reporting = true
+        defer { reporting = false }
+        var delay = 1
+        while account.signedIn, let report = WCSession.default.receivedApplicationContext["watchAudio"] as? [String: Any],
+              let events = report["events"] as? [[String: Any]], let last = events.last,
+              let session = report["session"] as? String, let at = last["at"] as? Int,
+              let stage = last["stage"] as? String, let code = last["code"] as? Int {
+            let receipt = [session, String(at), stage, String(code)].joined(separator: "/")
+            if UserDefaults.standard.string(forKey: "watchAudioReceipt") == receipt { return }
+            do {
+                _ = try await relay.clientRequest("watch_diagnostics", report)
+                UserDefaults.standard.set(receipt, forKey: "watchAudioReceipt")
+                delay = 1
+            } catch {
+                if delay > 8 { return }
+                try? await Task.sleep(for: .seconds(delay))
+                delay *= 2
+            }
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        Task { @MainActor in await self.uploadAudioReport() }
+    }
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -25,7 +56,9 @@ import WatchConnectivity
         WCSession.default.activate()
     }
 
-    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor in await self.uploadAudioReport() }
+    }
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }
 
@@ -45,10 +78,16 @@ import WatchConnectivity
         if !sample && !account.registered {
             _ = try await relay.clientRequest("register", ["name": "iPhone"])
             account.registered = true
+            Task { await self.uploadAudioReport() }
         }
         switch request["action"] as? String {
         case "voiceStart", "voiceRecordedStart":
             guard let id = request["session"] as? String, UUID(uuidString: id) != nil else { throw AccountError("Invalid watch session.") }
+            if let voice, voice.id == id, !voice.stopped {
+                try await startingVoice?.value
+                return ["ready": true]
+            }
+            startingVoice?.cancel()
             voice?.stop()
             let next = WatchVoiceConversation(id: id, relay: relay)
             next.onPlaybackInterrupted = { generation in
@@ -57,10 +96,21 @@ import WatchConnectivity
                                               replyHandler: nil, errorHandler: nil)
             }
             voice = next
-            do { try await next.start(recorded: request["action"] as? String == "voiceRecordedStart") } catch { next.stop(); if voice === next { voice = nil }; throw error }
+            let recorded = request["action"] as? String == "voiceRecordedStart"
+            let start = Task { try await next.start(recorded: recorded) }
+            startingVoice = start
+            defer { if voice === next { startingVoice = nil } }
+            do { try await start.value } catch { next.stop(); if voice === next { voice = nil; startingVoice = nil }; throw error }
             return ["ready": true]
         case "voiceAudio", "voiceEnd":
-            guard let voice, voice.id == request["session"] as? String else { throw AccountError("Voice ended. Tap Talk to reconnect.") }
+            guard let voice, voice.id == request["session"] as? String else {
+                if request["resume"] as? Bool == true { return ["needsStart": true] }
+                throw AccountError("Voice ended. Tap Talk to reconnect.")
+            }
+            if voice.linkExpired && request["resume"] as? Bool == true {
+                voice.stop(); self.voice = nil
+                return ["needsStart": true]
+            }
             if request["action"] as? String == "voiceEnd" { voice.stop(); self.voice = nil; return [:] }
             do { return try voice.exchange(request) } catch { voice.stop(); throw error }
         case "history":

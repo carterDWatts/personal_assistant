@@ -3,137 +3,89 @@ import XCTest
 @testable import BunnyWatch
 
 @MainActor final class WristAudioTests: XCTestCase {
-    func testRejectedVoiceModeRecoversAndCanBeReopened() async throws {
+    func testUnsupportedVoiceProcessingKeepsTheMicrophoneOpenDuringPlayback() async throws {
         var modes: [WristAudioRoute.Mode] = []
-        let route = try await WristAudioRoute.open(attempt: { mode in
+        let route = try await WristAudioRoute.open { mode in
             modes.append(mode)
-            if mode == .voiceProcessing { throw NSError(domain: "com.apple.coreaudio.avfaudio", code: -50) }
-            return try WristAudioRoute(mode: mode)
-        })
+            if mode == .voiceProcessing { throw NSError(domain: NSOSStatusErrorDomain, code: -50) }
+            return try await WristAudioRoute.make(mode)
+        }
         defer { route.close() }
         XCTAssertEqual(modes, [.voiceProcessing, .native])
         try await verifyInputAndPlayback(route)
-        route.close()
-
-        let reopened = try await WristAudioRoute.open()
-        defer { reopened.close() }
-        try await verifyInputAndPlayback(reopened)
     }
 
-    func testExpiredDuplexSessionFallsBackToSeparateInputAndOutput() async throws {
-        var attempts: [WristAudioRoute.Mode] = []
-        let mic = try await WristAudioRoute.open(renew: {}) { mode in
-            attempts.append(mode)
-            if mode != .microphone { throw NSError(domain: NSOSStatusErrorDomain, code: 561210739) }
-            return try WristAudioRoute(mode: mode)
-        }
-        defer { mic.close() }
-        XCTAssertEqual(attempts, [.voiceProcessing, .voiceProcessing, .native, .microphone])
-        XCTAssertNil(mic.player)
-        XCTAssertFalse(try mic.microphonePacket().isEmpty)
-        mic.close()
-
-        let speaker = try WristAudioRoute(mode: .speaker)
-        defer { speaker.close() }
-        try await verifySpeaker(speaker)
-        speaker.close()
-
-        let next = try WristAudioRoute(mode: .microphone)
-        defer { next.close() }
-        try await next.waitForInput()
-        XCTAssertFalse(try next.microphonePacket().isEmpty)
-    }
-
-    func testTransientExpiryRetriesHandsFreeBeforeChangingMode() async throws {
-        var attempts: [WristAudioRoute.Mode] = []
-        let route = try await WristAudioRoute.open(attempt: { mode in
-            attempts.append(mode)
-            if attempts.count == 1 { throw NSError(domain: NSOSStatusErrorDomain, code: 561210739) }
-            return try WristAudioRoute(mode: .native)
-        })
-        defer { route.close() }
-        XCTAssertEqual(Array(attempts.prefix(2)), [.voiceProcessing, .voiceProcessing])
-        XCTAssertNotNil(route.player)
-        try await verifyInputAndPlayback(route)
-    }
-
-    func testPersistentExpiryOpensSystemRecorderAndCanBeCancelled() async throws {
-        var attempts: [WristAudioRoute.Mode] = []
+    func testExpiredSessionAndInterruptedMicrophoneRecoverWithoutAnotherStart() async throws {
+        let link = TestPhone()
+        var attempts = 0
         let voice = WristVoice {
-            try await WristAudioRoute.open(renew: {}) { mode in
-                attempts.append(mode)
-                throw NSError(domain: NSOSStatusErrorDomain, code: 561210739)
-            }
+            attempts += 1
+            if attempts < 3 { throw NSError(domain: NSOSStatusErrorDomain, code: 561210739) }
+            return try await WristAudioRoute.make(.native)
         }
-        let chat = WatchChat()
-        voice.start(using: chat)
+        voice.start(using: link)
         defer { voice.stop() }
-        for _ in 0..<50 where voice.status != "Watch recorder" && voice.active {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        try await Task.sleep(for: .milliseconds(700))
-        XCTAssertEqual(attempts, [.voiceProcessing, .voiceProcessing, .native, .microphone])
-        XCTAssertEqual(voice.status, "Watch recorder")
-        XCTAssertTrue(voice.active, voice.problem)
-        voice.stop()
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertFalse(voice.active)
+        try await wait { link.samples > 0 }
+        let starts = link.starts
+        XCTAssertEqual(starts.count, 1)
+        XCTAssertTrue(link.stages.contains("engine"))
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
+            userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+        let samples = link.samples, polls = link.polls
+        try await wait { link.polls > polls + 3 }
+        XCTAssertEqual(link.samples, samples)
+        XCTAssertTrue(voice.active)
+        XCTAssertEqual(attempts, 3)
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
+            userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue])
+        try await wait { link.samples > samples }
+        let afterResume = link.samples
+        NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        try await wait { link.samples > afterResume }
+        XCTAssertEqual(link.starts, starts)
+        XCTAssertEqual(link.ends, 0)
         XCTAssertTrue(voice.problem.isEmpty)
     }
 
-    func testSystemPlayerFileContainsEveryClipAndIsRemovedAfterUse() async throws {
-        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
-        defer { try? FileManager.default.removeItem(at: source) }
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
-        let sample = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000))
-        sample.frameLength = 8000
-        let values = try XCTUnwrap(sample.floatChannelData?[0])
-        for i in 0..<8000 { values[i] = 0.005 * sin(Float(i) * 0.15) }
-        do {
-            let file = try AVAudioFile(forWriting: source, settings: format.settings)
-            try file.write(from: sample)
-        }
-        let bytes = try Data(contentsOf: source)
-        var ended = 0
-        var submitted = 0
-        var url: URL!
-        do {
-            let recording = Data(repeating: 7, count: WristAudio.packetLimit + 20)
-            var uploaded = Data()
-            let reply = try await WristSystemVoice.reply(to: recording) { request in
-                switch request["action"] as? String {
-                case "voiceRecordedStart":
-                    submitted += 1
-                    return ["ready": true]
-                case "voiceAudio":
-                    let seq = try XCTUnwrap(request["seq"] as? Int)
-                    if let chunk = request["recording"] as? Data {
-                        uploaded.append(chunk)
-                        XCTAssertEqual(request["endRecording"] as? Bool, seq == 2)
-                    }
-                    let half = bytes.count / 2
-                    let complete = seq.isMultiple(of: 2)
-                    return ["audio": complete ? Data(bytes.suffix(from: half)) : Data(bytes.prefix(half)),
-                            "complete": complete, "finished": seq == 4]
-                case "voiceEnd": ended += 1; return [:]
-                default: throw URLError(.badServerResponse)
-                }
-            }
-            XCTAssertEqual(uploaded, recording)
-            url = reply.url
-            let audio = try AVAudioFile(forReading: url)
-            XCTAssertEqual(Double(audio.length) / audio.processingFormat.sampleRate, 1, accuracy: 0.1)
+    func testPhoneRestartRejoinsWithTheSameConversationAndFreshPacketSequence() async throws {
+        let link = TestPhone()
+        let voice = WristVoice { try await WristAudioRoute.make(.native) }
+        voice.start(using: link)
+        defer { voice.stop() }
+        try await wait { link.samples > 0 }
+        let first = try XCTUnwrap(link.starts.first)
+        link.restart = true
+        try await wait { link.starts.count == 2 && link.polls > 1 }
+        XCTAssertEqual(link.starts, [first, first])
+        XCTAssertEqual(link.ends, 0)
+        XCTAssertTrue(voice.active)
+    }
 
-            let system = WristSystemVoice()
-            let playback = Task { try await system.play(reply.url) }
-            try await Task.sleep(for: .milliseconds(600))
-            system.dismiss()
-            do { try await playback.value } catch is CancellationError {}
-
+    func testEndingWhileMicrophoneIsUnavailableCancelsRecovery() async throws {
+        let link = TestPhone()
+        var attempts = 0
+        let voice = WristVoice {
+            attempts += 1
+            throw NSError(domain: NSOSStatusErrorDomain, code: 561210739)
         }
-        XCTAssertEqual(submitted, 1)
-        XCTAssertEqual(ended, 1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        voice.start(using: link)
+        try await wait { attempts == 2 }
+        XCTAssertTrue(voice.active)
+        voice.stop()
+        let count = attempts
+        try await Task.sleep(for: .milliseconds(550))
+        XCTAssertEqual(attempts, count)
+        XCTAssertFalse(voice.active)
+        XCTAssertEqual(link.ends, 1)
+    }
+
+    private func wait(_ condition: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(12)
+        while !condition() {
+            if clock.now >= deadline { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(40))
+        }
     }
 
     private func verifyInputAndPlayback(_ route: WristAudioRoute) async throws {
@@ -151,5 +103,31 @@ import XCTest
         player.scheduleBuffer(silent, completionCallbackType: .dataPlayedBack) { _ in played.fulfill() }
         player.play()
         await fulfillment(of: [played], timeout: 3)
+    }
+}
+
+@MainActor private final class TestPhone: WristVoiceLink {
+    var onPlaybackInterrupted: ((String, Int) -> Void)?
+    var starts: [String] = []
+    var restart = false
+    var stages: [String] = []
+    var ends = 0, polls = 0, samples = 0
+
+    func reportAudio(session: String, stage: String, code: Int) { stages.append(stage) }
+    func awaitPhone() async throws {}
+    func call(_ request: [String: Any]) async throws -> [String: Any] {
+        switch request["action"] as? String {
+        case "voiceStart":
+            starts.append(try XCTUnwrap(request["session"] as? String)); polls = 0
+        case "voiceEnd": ends += 1
+        case "voiceAudio":
+            XCTAssertEqual(request["session"] as? String, starts.last)
+            polls += 1
+            XCTAssertEqual(request["seq"] as? Int, polls)
+            if restart { restart = false; return ["needsStart": true] }
+            if let data = request["pcm"] as? Data, !data.isEmpty { samples += 1 }
+        default: XCTFail("Unexpected watch action")
+        }
+        return ["generation": 0]
     }
 }

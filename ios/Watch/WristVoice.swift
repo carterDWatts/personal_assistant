@@ -1,12 +1,13 @@
 import AVFoundation
-import os
 import SwiftUI
 import WatchKit
 
 private struct AudioIssue: LocalizedError {
     let errorDescription: String?
     let cause: NSError?
+    let stage: String
     init(_ text: String, cause: NSError? = nil) {
+        stage = text
         errorDescription = cause.map { text + " (" + String($0.code) + ")" } ?? text
         self.cause = cause
     }
@@ -63,66 +64,50 @@ private final class WristMicrophone: @unchecked Sendable {
 
 /// Only build the graph after watchOS grants the requested hardware route.
 @MainActor final class WristAudioRoute {
-    enum Mode: String { case voiceProcessing, native, microphone, speaker }
-    private static let log = Logger(subsystem: "com.carterwatts.assistant.watchkitapp", category: "voice")
+    enum Mode: String, CaseIterable { case voiceProcessing, native }
     let mode: Mode
-    private let engine: AVAudioEngine
-    let player: AVAudioPlayerNode?
+    fileprivate let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
     private var closed = false
     private var capture: WristMicrophone?
-    private static weak var sessionOwner: WristAudioRoute?
     private(set) var playbackFormat: AVAudioFormat?
 
-    struct RequiresSystemInput: Error {}
-
-    static func open(renew: @MainActor () async throws -> Void = renewSession,
-                     attempt: @MainActor (Mode) throws -> WristAudioRoute = { try WristAudioRoute(mode: $0) }) async throws -> WristAudioRoute {
-        var renewed = false
-        for mode in [Mode.voiceProcessing, .native, .microphone] {
-            while true {
-                try Task.checkCancellation()
-                do {
-                    let route = try attempt(mode)
-                    do {
-                        try await route.waitForInput()
-                        return route
-                    } catch {
-                        route.close()
-                        throw error
-                    }
-                } catch {
-                    try Task.checkCancellation()
-                    let cause = (error as? AudioIssue)?.cause ?? error as NSError
-                    log.notice("Watch audio \(mode.rawValue, privacy: .public): \(cause.domain, privacy: .public) \(cause.code)")
-                    if cause.code == AVAudioSession.ErrorCode.expiredSession.rawValue {
-                        if !renewed {
-                            renewed = true
-                            try await renew()
-                            continue
-                        }
-                    }
-                    if mode == .microphone { throw RequiresSystemInput() }
-                    break
-                }
-            }
+    static func open(attempt: @MainActor (Mode) async throws -> WristAudioRoute = { try await make($0) }) async throws -> WristAudioRoute {
+        do { return try await attempt(.voiceProcessing) }
+        catch {
+            try Task.checkCancellation()
+            return try await attempt(.native)
         }
-        throw AudioIssue("Watch audio is unavailable.")
     }
 
-    private static func renewSession() async throws {
-        try await waitForForeground()
-        // Category changes were rejected before activation. Give watchOS a chance
-        // to activate the existing category before requesting the microphone again.
-        var activated = false
-        AVAudioSession.sharedInstance().activate(options: []) { success, _ in
-            Task { @MainActor in activated = success }
+    static func make(_ mode: Mode) async throws -> WristAudioRoute {
+        let session = AVAudioSession.sharedInstance()
+        let requestedMode: AVAudioSession.Mode = mode == .voiceProcessing ? .voiceChat : .default
+        func configure() throws {
+            if session.category != .playAndRecord || session.mode != requestedMode {
+                do { try session.setCategory(.playAndRecord, mode: requestedMode) }
+                catch { throw AudioIssue("configure", cause: error as NSError) }
+            }
+            do { try session.setActive(true) }
+            catch { throw AudioIssue("activate", cause: error as NSError) }
         }
-        // Activation may still be pending as the system player relinquishes audio.
-        // A late callback only updates this attempt's flag.
-        for _ in 0..<15 where !activated {
-            try await Task.sleep(for: .milliseconds(80))
+        do { try configure() }
+        catch let issue as AudioIssue where issue.cause?.code == AVAudioSession.ErrorCode.expiredSession.rawValue {
+            // When watchOS expires a session it can reject even a category change.
+            // Reacquire the session before configuring the new audio graph.
+            do {
+                let active = try await session.activate(options: [])
+                guard active else { throw issue }
+            } catch { throw AudioIssue("activate", cause: (error as? AudioIssue)?.cause ?? error as NSError) }
+            try Task.checkCancellation()
+            try configure()
         }
-        try await waitForForeground()
+        try Task.checkCancellation()
+        let route = try WristAudioRoute(mode: mode)
+        do {
+            try await route.waitForInput()
+            return route
+        } catch { route.close(); throw error }
     }
 
     static func waitForForeground() async throws {
@@ -145,91 +130,59 @@ private final class WristMicrophone: @unchecked Sendable {
             }
             if capture?.hasSamples == true { return }
         }
-        throw AudioIssue("The watch microphone didn’t deliver any audio.")
+        throw AudioIssue("frames")
     }
 
-    init(mode: Mode) throws {
+    private init(mode: Mode) throws {
         self.mode = mode
-        let session = AVAudioSession.sharedInstance()
-        var stage: String
-        switch mode {
-        case .voiceProcessing, .native: stage = "start two-way watch audio"
-        case .microphone: stage = "start recording on the watch"
-        case .speaker: stage = "start playback on the watch"
-        }
         do {
-            let category: AVAudioSession.Category
-            switch mode {
-            case .voiceProcessing, .native: category = .playAndRecord
-            case .microphone: category = .record
-            case .speaker: category = .playback
+            let input = engine.inputNode
+            if mode == .voiceProcessing { try input.setVoiceProcessingEnabled(true) }
+            let source = input.outputFormat(forBus: 0)
+            let hardware = input.inputFormat(forBus: 0)
+            guard source.sampleRate > 0, source.channelCount > 0,
+                  hardware.sampleRate > 0, hardware.channelCount > 0 else { throw AudioIssue("input") }
+            let mic = try WristMicrophone(source: source)
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { frame, _ in mic.append(frame) }
+            capture = mic
+            let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+            guard rate > 0, let output = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else {
+                throw AudioIssue("output")
             }
-            let requestedMode: AVAudioSession.Mode = mode == .voiceProcessing ? .voiceChat : .default
-            if session.category != category || session.mode != requestedMode {
-                try session.setCategory(category, mode: requestedMode)
-            }
-            stage = "activate watch audio"
-            try session.setActive(true)
-        } catch {
-            throw AudioIssue("Couldn’t " + stage + ".", cause: error as NSError)
-        }
-        engine = AVAudioEngine()
-        player = mode == .microphone ? nil : AVAudioPlayerNode()
-        Self.sessionOwner = self
-
-        do {
-            if mode != .speaker {
-                stage = "start the watch microphone"
-                let input = engine.inputNode
-                if mode == .voiceProcessing { try input.setVoiceProcessingEnabled(true) }
-                let hardware = input.inputFormat(forBus: 0)
-                let source = input.outputFormat(forBus: 0)
-                guard hardware.sampleRate > 0, hardware.channelCount > 0,
-                      source.sampleRate > 0, source.channelCount > 0 else {
-                    throw AudioIssue("The watch microphone has no active input.")
-                }
-                let mic = try WristMicrophone(source: source)
-                input.installTap(onBus: 0, bufferSize: 1024, format: nil) { frame, _ in mic.append(frame) }
-                capture = mic
-            }
-            if let player {
-                stage = "start the watch speaker"
-                let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
-                guard rate > 0, let output = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else {
-                    throw AudioIssue("The watch has no active speaker or headphones.")
-                }
-                playbackFormat = output
-                engine.attach(player)
-                engine.connect(player, to: engine.mainMixerNode, format: output)
-            }
+            playbackFormat = output
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: output)
             engine.prepare()
             try engine.start()
         } catch {
             close()
             if error is AudioIssue { throw error }
-            throw AudioIssue("Couldn’t " + stage + ".", cause: error as NSError)
+            throw AudioIssue("engine", cause: error as NSError)
         }
     }
 
     func microphonePacket() throws -> Data {
-        guard engine.isRunning, let capture else { throw AudioIssue("The watch microphone stopped. Tap Talk to reconnect.") }
+        guard engine.isRunning, let capture else { throw AudioIssue("stalled") }
         return try capture.take()
     }
 
     func close() {
         guard !closed else { return }
         closed = true
-        if let player, player.isPlaying { player.stop() }
+        player.stop()
         engine.stop()
         if capture != nil {
             engine.inputNode.removeTap(onBus: 0)
             capture = nil
         }
-        if Self.sessionOwner === self {
-            try? AVAudioSession.sharedInstance().setActive(false)
-            Self.sessionOwner = nil
-        }
     }
+}
+
+@MainActor protocol WristVoiceLink: AnyObject {
+    var onPlaybackInterrupted: ((String, Int) -> Void)? { get set }
+    func awaitPhone() async throws
+    func call(_ request: [String: Any]) async throws -> [String: Any]
+    func reportAudio(session: String, stage: String, code: Int)
 }
 
 @MainActor final class WristVoice: ObservableObject {
@@ -237,47 +190,61 @@ private final class WristMicrophone: @unchecked Sendable {
     @Published private(set) var status = ""
     @Published private(set) var partial = ""
     @Published private(set) var problem = ""
-    private let systemVoice = WristSystemVoice()
+    private let openInput: @MainActor () async throws -> WristAudioRoute
     private var route: WristAudioRoute?
+    private var recovery: Task<Void, Never>?
     private var worker: Task<Void, Never>?
+    private weak var link: WristVoiceLink?
     private var session: String?
     private var phoneStarted = false
-    @Published private(set) var canInterruptByTap = false
-    private var interruptRequested = false
+    private var permissionGranted = false
+    private var interrupted = false
+    private var mediaLost = false
+    private var lastInput = ContinuousClock.now
     private var playbackEpoch = 0
     private var remoteGeneration = 0
     private var scheduled = 0
-    private var clip = Data()
+    private var clips: [Data] = []
+    private var fragment = Data()
     private var observers: [NSObjectProtocol] = []
-
-    private let openInput: @MainActor () async throws -> WristAudioRoute
 
     init(openInput: @escaping @MainActor () async throws -> WristAudioRoute = { try await WristAudioRoute.open() }) {
         self.openInput = openInput
-        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
-            Task { @MainActor in
-                guard let self, self.route != nil else { return }
-                self.problem = "Another audio session interrupted the conversation."
-                self.stop()
-            }
+        observe(AVAudioSession.interruptionNotification) { voice, note in
+            guard let value = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            voice.interrupted = value == AVAudioSession.InterruptionType.began.rawValue
+            voice.rebuild("interruption")
+        }
+        observe(AVAudioSession.mediaServicesWereLostNotification) { voice, _ in
+            voice.mediaLost = true
+            voice.rebuild("mediaLost")
+        }
+        observe(AVAudioSession.mediaServicesWereResetNotification) { voice, _ in
+            voice.mediaLost = false
+            voice.rebuild("mediaReset")
+        }
+        observe(.AVAudioEngineConfigurationChange) { voice, note in
+            guard let engine = note.object as? AVAudioEngine, engine === voice.route?.engine else { return }
+            voice.rebuild("configuration")
+        }
+    }
+
+    private func observe(_ name: Notification.Name, action: @escaping @MainActor (WristVoice, Notification) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { if let self, self.active { action(self, note) } }
         })
     }
 
-    private var send: (([String: Any]) async throws -> [String: Any])?
-    func start(using chat: WatchChat) {
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    func start(using chat: WristVoiceLink) {
         guard !active else { return }
-        active = true; problem = ""; partial = ""; status = "Starting…"
         let id = UUID().uuidString
-        session = id
-        remoteGeneration = 0
+        active = true; problem = ""; partial = ""; status = "Starting…"
+        session = id; link = chat; remoteGeneration = 0
         chat.onPlaybackInterrupted = { [weak self] interrupted, generation in
             guard let self, self.session == interrupted else { return }
             self.advance(to: generation)
-        }
-        send = { [weak chat] request in
-            guard let chat else { throw CancellationError() }
-            return try await chat.call(request)
         }
         worker = Task {
             do {
@@ -290,119 +257,132 @@ private final class WristMicrophone: @unchecked Sendable {
                     try await WristAudioRoute.waitForForeground()
                 }
                 try Task.checkCancellation()
-                let audio = try await openInput()
-                if Task.isCancelled { audio.close(); throw CancellationError() }
-                route = audio
-                status = "Connecting to iPhone…"
+                permissionGranted = true
+                recover()
+                if route != nil { status = "Connecting to iPhone…" }
                 try await chat.awaitPhone()
                 try Task.checkCancellation()
                 phoneStarted = true
                 _ = try await chat.call(["action": "voiceStart", "session": id])
-                try Task.checkCancellation()
-                status = "Listening"
-                WKInterfaceDevice.current().play(.start)
                 var seq = 0
-                var lastInput = Date()
                 let clock = ContinuousClock()
-                while !Task.isCancelled {
-                    let nextPoll = clock.now + .milliseconds(95)
-                    guard let current = route else { throw CancellationError() }
-                    let interrupt = interruptRequested
-                    interruptRequested = false
-                    let pcm = current.mode == .speaker ? Data() : try current.microphonePacket()
-                    if current.mode == .speaker || !pcm.isEmpty { lastInput = Date() }
-                    guard Date().timeIntervalSince(lastInput) < 4 else { throw AudioIssue("The watch microphone is silent. Tap Talk to reconnect.") }
-                    seq += 1
-                    let reply = try await chat.call(["action": "voiceAudio", "session": id, "seq": seq, "pcm": pcm,
-                                                     "playing": scheduled > 0, "interrupt": interrupt, "canPlay": !interrupt && scheduled < 2])
+                while true {
                     try Task.checkCancellation()
+                    let nextPoll = clock.now + .milliseconds(95)
+                    var pcm = Data()
+                    if let route {
+                        do {
+                            pcm = try route.microphonePacket()
+                            if !pcm.isEmpty { lastInput = clock.now }
+                            if clock.now - lastInput > .seconds(4) { rebuild("stalled") }
+                        } catch { rebuild("stalled", error: error) }
+                    }
+                    seq += 1
+                    let packet: [String: Any] = ["action": "voiceAudio", "session": id, "seq": seq, "pcm": pcm,
+                                                  "resume": true, "captureReady": route != nil, "playing": scheduled > 0, "canPlay": route != nil && clips.count < 2]
+                    let reply = try await chat.call(packet)
+                    try Task.checkCancellation()
+                    if reply["needsStart"] as? Bool == true {
+                        status = "Reconnecting to iPhone…"
+                        report("link")
+                        silence(); remoteGeneration = 0; partial = ""
+                        _ = try await chat.call(["action": "voiceStart", "session": id])
+                        seq = 0
+                        continue
+                    }
                     guard let next = reply["generation"] as? Int else { throw AudioIssue("Update Bunny Man on your iPhone.") }
-                    // An out-of-band interruption can arrive before an older packet reply.
-                    guard next >= remoteGeneration, !interruptRequested else { continue }
-                    advance(to: next)
-                    if let bytes = reply["audio"] as? Data {
-                        guard clip.count + bytes.count <= 5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
-                        clip.append(bytes)
-                        if reply["complete"] as? Bool == true {
-                            if current.mode == .microphone {
-                                current.close()
-                                route = try WristAudioRoute(mode: .speaker)
-                                canInterruptByTap = true
+                    if next >= remoteGeneration {
+                        advance(to: next)
+                        if let bytes = reply["audio"] as? Data {
+                            guard fragment.count + bytes.count <= 5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
+                            fragment.append(bytes)
+                            if reply["complete"] as? Bool == true {
+                                clips.append(fragment)
+                                fragment = Data()
+                                try schedulePlayback()
                             }
-                            do { try play(clip) } catch {
-                                throw AudioIssue("Couldn’t play the reply on the watch (" + String((error as NSError).code) + ").")
-                            }
-                            clip.removeAll(keepingCapacity: true)
+                        }
+                        partial = reply["partial"] as? String ?? ""
+                        if route != nil {
+                            status = !partial.isEmpty ? "Listening" : scheduled > 0 ? "Speaking" : reply["thinking"] as? Bool == true ? "Thinking…" : "Listening"
                         }
                     }
-                    if current.mode == .speaker, interrupt || (scheduled == 0 && clip.isEmpty && reply["audio"] == nil && reply["thinking"] as? Bool != true) {
-                        current.close()
-                        route = nil
-                        let mic = try await openInput()
-                        if Task.isCancelled { mic.close(); throw CancellationError() }
-                        route = mic
-                        canInterruptByTap = false
-                        lastInput = Date()
-                    }
-                    let words = reply["partial"] as? String ?? ""
-                    if partial != words { partial = words }
-                    let state = !words.isEmpty ? "Listening" : scheduled > 0 ? "Speaking" : reply["thinking"] as? Bool == true ? "Thinking…" : "Listening"
-                    if status != state { status = state }
                     if pcm.count < WristAudio.packetLimit && reply["audio"] == nil {
                         try await clock.sleep(until: nextPoll)
                     }
                 }
-            } catch is WristAudioRoute.RequiresSystemInput {
-                guard session == id else { return }
-                silence()
-                route?.close(); route = nil
-                canInterruptByTap = false
-                // A switch back from the speaker may already have an open phone session.
-                if phoneStarted { _ = try? await chat.call(["action": "voiceEnd", "session": id]) }
-                guard session == id else { return }
-                phoneStarted = false
-                do {
-                    status = "Watch recorder"
-                    try await WristAudioRoute.waitForForeground()
-                    guard let recording = try await systemVoice.record() else {
-                        if session == id { stop() }
-                        return
-                    }
-                    try Task.checkCancellation()
-                    partial = ""
-                    status = "Thinking…"
-                    try await chat.awaitPhone()
-                    try Task.checkCancellation()
-                    let reply = try await WristSystemVoice.reply(to: recording, call: chat.call)
-                    try Task.checkCancellation()
-                    status = "Speaking"
-                    try await systemVoice.play(reply.url)
-                    withExtendedLifetime(reply) {}
-                    try Task.checkCancellation()
-                    stop()
-                    start(using: chat)
-                } catch {
-                    if session == id { problem = error.localizedDescription; stop() }
-                }
             } catch {
-                if session == id { problem = error.localizedDescription; stop() }
+                if session == id {
+                    report("ended", error)
+                    problem = error.localizedDescription
+                    stop()
+                }
             }
         }
     }
 
-    private func play(_ bytes: Data) throws {
-        let audio = try HostedClip.decode(bytes)
-        guard let route, let player = route.player, let output = route.playbackFormat else { throw URLError(.cannotDecodeContentData) }
-        let pcm = try HostedClip.convert(audio, to: output)
-        let epoch = playbackEpoch
-        scheduled += 1
-        player.scheduleBuffer(pcm, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.playbackEpoch == epoch else { return }
-                self.scheduled -= 1
+    private func report(_ stage: String, _ error: Error? = nil) {
+        guard let session else { return }
+        let code = (error as? AudioIssue)?.cause?.code ?? error.map { ($0 as NSError).code } ?? 0
+        link?.reportAudio(session: session, stage: stage, code: code)
+    }
+
+    private func rebuild(_ stage: String, error: Error? = nil) {
+        report(stage, error)
+        recovery?.cancel(); recovery = nil
+        playbackEpoch += 1; scheduled = 0
+        let old = route
+        route = nil
+        old?.close()
+        recover()
+    }
+
+    private func recover() {
+        guard let id = session, permissionGranted else { return }
+        status = interrupted || mediaLost ? "Waiting for watch audio…" : "Connecting microphone…"
+        guard !interrupted, !mediaLost, recovery == nil else { return }
+        recovery = Task {
+            var delay = 200
+            while !Task.isCancelled && session == id {
+                do {
+                    try await WristAudioRoute.waitForForeground()
+                    let audio = try await openInput()
+                    guard !Task.isCancelled, session == id else { audio.close(); return }
+                    route = audio
+                    lastInput = .now
+                    try schedulePlayback()
+                    status = phoneStarted ? "Listening" : "Connecting to iPhone…"
+                    report("ready")
+                    recovery = nil
+                    return
+                } catch {
+                    guard !Task.isCancelled, session == id else { return }
+                    let failed = route
+                    route = nil; failed?.close()
+                    let stage = (error as? AudioIssue)?.stage ?? "engine"
+                    report(["activate","configure","frames","input","output","engine"].contains(stage) ? stage : "engine", error)
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    delay = min(3000, delay * 2)
+                }
             }
         }
-        if !player.isPlaying { player.play() }
+    }
+
+    private func schedulePlayback() throws {
+        guard let route, let output = route.playbackFormat else { return }
+        let epoch = playbackEpoch
+        while scheduled < clips.count {
+            let pcm = try HostedClip.convert(HostedClip.decode(clips[scheduled]), to: output)
+            scheduled += 1
+            route.player.scheduleBuffer(pcm, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.playbackEpoch == epoch else { return }
+                    self.scheduled -= 1
+                    self.clips.removeFirst()
+                }
+            }
+        }
+        if scheduled > 0 && !route.player.isPlaying { route.player.play() }
     }
 
     private func advance(to generation: Int) {
@@ -412,28 +392,24 @@ private final class WristMicrophone: @unchecked Sendable {
     }
 
     private func silence() {
-        playbackEpoch += 1; scheduled = 0; clip.removeAll()
-        if let player = route?.player, player.isPlaying { player.stop() }
-    }
-
-    func interruptPlayback() {
-        guard canInterruptByTap else { return }
-        silence()
-        interruptRequested = true
-        canInterruptByTap = false
+        playbackEpoch += 1; scheduled = 0; clips.removeAll(); fragment.removeAll()
+        route?.player.stop()
     }
 
     func dismissProblem() { problem = "" }
 
     func stop() {
         guard let id = session else { return }
-        session = nil; worker?.cancel(); worker = nil
-        systemVoice.dismiss()
+        session = nil
+        worker?.cancel(); worker = nil
+        recovery?.cancel(); recovery = nil
         silence()
-        route?.close(); route = nil
-        interruptRequested = false; canInterruptByTap = false
+        let old = route
+        route = nil; old?.close()
+        try? AVAudioSession.sharedInstance().setActive(false)
+        if phoneStarted, let link { Task { _ = try? await link.call(["action": "voiceEnd", "session": id]) } }
+        link?.onPlaybackInterrupted = nil
+        link = nil; phoneStarted = false; permissionGranted = false; interrupted = false; mediaLost = false
         active = false; partial = ""
-        if phoneStarted, let send { Task { _ = try? await send(["action": "voiceEnd", "session": id]) } }
-        phoneStarted = false; send = nil
     }
 }
