@@ -92,7 +92,7 @@ private final class WristMicrophone: @unchecked Sendable {
             catch { throw AudioIssue("activate", cause: error as NSError) }
         }
         do { try configure() }
-        catch let issue as AudioIssue where issue.cause?.code == AVAudioSession.ErrorCode.expiredSession.rawValue {
+        catch let issue as AudioIssue where Int64(issue.cause?.code ?? 0) == Int64(AVAudioSession.ErrorCode.expiredSession.rawValue) {
             // When watchOS expires a session it can reject even a category change.
             // Reacquire the session before configuring the new audio graph.
             do {
