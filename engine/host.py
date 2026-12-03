@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import json
 import signal
-import os
 import time
 import errno
 import psycopg
@@ -133,13 +132,14 @@ class Host:
     async def prepare_session(self, model=None, mode="talk"):
         if mode in ("morning", "review"):
             await self.close_session()
-        if config.RUNTIME == 'codex' and model == 'codex/' + os.environ.get('ASSISTANT_OPENAI_MODEL', ''):
+        choice = next((m for m in self.models if m['id'] == model), None)
+        if choice and choice['runtime'] == config.RUNTIME == 'codex' and choice['model'] == config.OPENAI_MODEL:
             model = None
+            choice = None
         if self.session and (self.session.conv.cutoff() > self.session.seen_message or model != self.model_id):
             await self.close_session()
         if self.session is None:
             opened = time.monotonic()
-            choice = next((m for m in self.models if m['id'] == model), None)
             if model and not choice and not self.custom_factory:
                 raise RuntimeError('The selected model is no longer available on this host.')
             runtime = load(choice['runtime'])(model=choice['model']) if choice else self.factory()

@@ -1,5 +1,5 @@
 FROM node:24.13.0-bookworm-slim AS codex
-RUN npm install --global @openai/codex@0.153.4
+RUN npm install --global @openai/codex@0.170.0
 
 FROM python:3.12.12-slim-bookworm
 COPY deploy/supabase-ca.crt /usr/local/share/ca-certificates/supabase.crt

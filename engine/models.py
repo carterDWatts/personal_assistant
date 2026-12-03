@@ -1,5 +1,6 @@
 """Discover selectable models from the subscription harness on this host."""
 import os
+from engine import config
 from engine.runtime.codex import CodexRuntime
 
 async def available():
@@ -9,9 +10,13 @@ async def available():
         await runtime.open('Discover available models. No conversation.', [])
         page = await runtime.request('model/list', {'limit': 100})
         for model in page.get('data', []):
-            if not model.get('hidden'):
-                result.append({'id': 'codex/' + model['model'], 'runtime': 'codex',
-                               'model': model['model'], 'name': model.get('displayName', model['model'])})
+            slug = model['model']
+            if model.get('hidden') or slug == 'gpt-6-astra':
+                continue
+            # The phone and watch persist this picker ID across Astra releases.
+            selection = 'gpt-6-astra' if slug == config.ASTRA_MODEL else slug
+            result.append({'id': 'codex/' + selection, 'runtime': 'codex',
+                           'model': slug, 'name': model.get('displayName', slug)})
     except Exception as error:
         print(f'ChatGPT model discovery unavailable ({type(error).__name__}).', flush=True)
     finally:

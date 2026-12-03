@@ -27,9 +27,11 @@ class CodexRuntime:
         self.persistent = persistent
         self._temporary = None
         self.state = None
-        self.model = model or os.environ.get("ASSISTANT_OPENAI_MODEL")
+        self.model = model or config.OPENAI_MODEL
         self.effort = effort or config.EFFORT
-        self.executable = executable or os.environ.get("ASSISTANT_CODEX_PATH") or shutil.which("codex") or "/Applications/ChatGPT.app/Contents/Resources/codex"
+        self.executable = (executable or os.environ.get("ASSISTANT_CODEX_PATH") or shutil.which("codex")
+                           or shutil.which("codex", path="/opt/homebrew/bin:/usr/local/bin")
+                           or "/Applications/ChatGPT.app/Contents/Resources/codex")
         self.process = None
         self.session_id = None
         self.resumed = False

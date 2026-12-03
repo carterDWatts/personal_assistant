@@ -6,6 +6,22 @@ from engine.tools import ToolSpec
 
 
 class codex_test(unittest.IsolatedAsyncioTestCase):
+    async def test_saved_astra_selection_routes_to_the_current_model(self):
+        from unittest.mock import AsyncMock, patch
+        from engine import models
+
+        runtime = AsyncMock()
+        runtime.request.return_value = {"data": [
+            {"model": "gpt-6-astra"}, {"model": "gpt-6.2-astra", "displayName": "GPT-6.2-Astra"},
+            {"model": "another-model"}, {"model": "hidden-model", "hidden": True},
+        ]}
+        with patch.object(models, "CodexRuntime", return_value=runtime):
+            choices = [m for m in await models.available() if m["runtime"] == "codex"]
+        self.assertEqual([(m["id"], m["model"], m["name"]) for m in choices], [
+            ("codex/gpt-6-astra", "gpt-6.2-astra", "GPT-6.2-Astra"),
+            ("codex/another-model", "another-model", "another-model"),
+        ])
+
     async def test_provider_failure_exposes_status_without_raw_payload(self):
         runtime = CodexRuntime(); runtime.session_id = 'thread'
         async def request(method, params): return {'turn': {'id': 'turn'}}

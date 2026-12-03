@@ -55,6 +55,9 @@ against the same map. The Pi interface is planned.
 | Research / code worker | A durable job is queued | Scoped tools, task and saved checkpoints. Research results or durable source edits. Submitted code continues through deterministic delivery checks; verified outcomes reach the inbox. |
 | Automatic developer | New chat evidence passes review eligibility | Astra inspects software defects and current source. A restricted PR or a review note; no automatic merge. |
 
+Bunny Man’s default ChatGPT conversation model is Astra 6.2 (`gpt-6.2-astra`).
+The phone and watch keep their saved Astra selection when the host upgrades it.
+
 Memory, mail, nightly and attention use the configurable background runtime factory.
 Its Codex default is `gpt-5.6-luna` with low effort; the Claude default is `haiku`.
 `ASSISTANT_MEMORY_OPENAI_MODEL` and `ASSISTANT_MEMORY_CLAUDE_MODEL` override them.
