@@ -191,7 +191,10 @@ func plain(_ value: Any?) -> String {
     @Published var models: [ModelChoice] = []
     @Published var hostVoices: [ModelChoice] = []
     @Published var selectedModel = UserDefaults.standard.string(forKey: "assistantModel") ?? "" {
-        didSet { UserDefaults.standard.set(selectedModel, forKey: "assistantModel") }
+        didSet {
+            UserDefaults.standard.set(selectedModel, forKey: "assistantModel")
+            if selectedModel != oldValue { WatchBridge.shared.syncSettings() }
+        }
     }
     private var spokenTurns: Set<String> = []
     private var playedChunks: Set<String> = []

@@ -1,4 +1,5 @@
 import { bankCallback } from './finance.ts';
+import { watchRequest } from "./watch.ts";
 import { handler } from "./handler.ts";
 import { googleCallback, accountCallback } from "./connections.ts";
 import { integrations, oauthProviders } from './catalog.ts';
@@ -20,6 +21,7 @@ const config = {
 const http = handler(config);
 Deno.serve((req) => {
   const path=new URL(req.url).pathname;
+  if (path.endsWith('/watch')) return watchRequest(req,config);
   if (req.method==='GET') {
     if (path.endsWith('/plaid/callback')) return bankCallback(req,config);
     if (path.endsWith('/google/callback')) return googleCallback(req,config);

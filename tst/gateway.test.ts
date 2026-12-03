@@ -391,3 +391,33 @@ test('watch audio diagnostics require a registered device and log only route inf
   assert.equal(log.mock.callCount(),1);
   assert.deepEqual(JSON.parse(String(log.mock.calls[0].arguments[1])).events,[{at:123,code:561210739,stage:'activate'}]);
 });
+
+test('watch grants bind the paired device and restrict access to voice turns', async () => {
+  const {issueWatchGrant, watchRequest} = await import('../supabase/functions/assistant/watch.ts');
+  let authorized = true;
+  const calls: Record<string,unknown>[] = [];
+  const mock = async (_url: any, options?: any) => {
+    const call = JSON.parse(options.body);
+    calls.push(call);
+    assert.equal(call.p_user,owner);
+    assert.equal(call.p_device,device);
+    if (!authorized) return Response.json({message:'device_denied'},{status:403});
+    if (call.p_action === 'events') return Response.json({events:[
+      {turn_id:device,cursor:5,payload:{type:'end'}},{turn_id:owner,cursor:6,payload:{type:'speech_end'}}]});
+    return Response.json({host:{online:true},cursor:1,capabilities:{speech:true},history:['private']});
+  };
+  const {grant} = await issueWatchGrant(config,owner,device,mock);
+  const send = (token:string,action:string,args:object={}) => watchRequest(new Request('https://unit.test/watch',{
+    method:'POST',headers:{authorization:'Watch '+token},body:JSON.stringify({action,args,device_id:owner})
+  }), config,mock);
+  assert.equal((await send(grant.replace(owner,device),'bootstrap')).status,401);
+  assert.equal((await send(grant,'email',{operation:'approve'})).status,400);
+  assert.equal((await send(grant,'watch_pair')).status,400);
+  assert.equal(calls.length,1);
+  assert.deepEqual(await (await send(grant,'bootstrap')).json(),{host:{online:true},capabilities:{speech:true},cursor:1});
+  const page=await (await send(grant,'events',{after:4,turn_id:owner})).json();
+  assert.equal(page.cursor,6); assert.equal(page.events.length,1);
+  authorized=false;
+  assert.equal((await send(grant,'start',{session:owner})).status,403);
+  assert.equal((await send(grant,'submit',{text:'test',client_message_id:device})).status,403);
+});

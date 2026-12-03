@@ -50,6 +50,20 @@ import WatchConnectivity
         Task { @MainActor in await self.uploadAudioReport() }
     }
 
+    private var preferences: [String: String] {
+        ["voice": UserDefaults.standard.string(forKey: "hostedVoice") ?? "",
+         "model": UserDefaults.standard.string(forKey: "assistantModel") ?? ""]
+    }
+
+    func syncSettings() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        var context: [String: Any] = preferences
+        context["signedIn"] = account.signedIn
+        try? session.updateApplicationContext(context)
+    }
+
     func activate() {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
@@ -57,7 +71,7 @@ import WatchConnectivity
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in await self.uploadAudioReport() }
+        Task { @MainActor in self.syncSettings(); await self.uploadAudioReport() }
     }
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }
@@ -81,6 +95,11 @@ import WatchConnectivity
             Task { await self.uploadAudioReport() }
         }
         switch request["action"] as? String {
+        case "watchSetup":
+            var access = try await relay.clientRequest("watch_pair", [:])
+            access["url"] = Relay.url.appendingPathComponent("functions/v1/assistant/watch").absoluteString
+            for (key, value) in preferences { access[key] = value }
+            return access
         case "voiceStart", "voiceRecordedStart":
             guard let id = request["session"] as? String, UUID(uuidString: id) != nil else { throw AccountError("Invalid watch session.") }
             if let voice, voice.id == id, !voice.stopped {

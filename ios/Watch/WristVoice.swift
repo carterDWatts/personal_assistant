@@ -54,7 +54,7 @@ private final class WristMicrophone: @unchecked Sendable {
 
     func take() throws -> Data {
         lock.lock(); defer { lock.unlock() }
-        if overrun { throw AudioIssue("Your phone couldn’t keep up with the microphone. Move it closer and try again.") }
+        if overrun { throw AudioIssue("The connection fell behind the microphone.") }
         let count = min(samples.count, WristAudio.packetLimit)
         let packet = Data(samples.prefix(count))
         samples.removeFirst(count)
@@ -73,10 +73,14 @@ private final class WristMicrophone: @unchecked Sendable {
     private(set) var playbackFormat: AVAudioFormat?
 
     static func open(attempt: @MainActor (Mode) async throws -> WristAudioRoute = { try await make($0) }) async throws -> WristAudioRoute {
-        do { return try await attempt(.voiceProcessing) }
+        // Start the built-in duplex route before asking watchOS for voice-processing I/O.
+        // A media-server failure invalidates both modes. Let session recovery own that retry.
+        do { return try await attempt(.native) }
         catch {
             try Task.checkCancellation()
-            return try await attempt(.native)
+            let code = (error as? AudioIssue)?.cause?.code ?? (error as NSError).code
+            guard code == -50 || (error as? AudioIssue)?.stage == "input" else { throw error }
+            return try await attempt(.voiceProcessing)
         }
     }
 
@@ -180,10 +184,13 @@ private final class WristMicrophone: @unchecked Sendable {
 
 @MainActor protocol WristVoiceLink: AnyObject {
     var onPlaybackInterrupted: ((String, Int) -> Void)? { get set }
-    func awaitPhone() async throws
+    var voicePacketInterval: Int { get }
+    func awaitConnection() async throws
     func call(_ request: [String: Any]) async throws -> [String: Any]
     func reportAudio(session: String, stage: String, code: Int)
 }
+
+extension WristVoiceLink { var voicePacketInterval: Int { 95 } }
 
 @MainActor final class WristVoice: ObservableObject {
     @Published private(set) var active = false
@@ -196,9 +203,10 @@ private final class WristMicrophone: @unchecked Sendable {
     private var worker: Task<Void, Never>?
     private weak var link: WristVoiceLink?
     private var session: String?
-    private var phoneStarted = false
+    private var linkStarted = false
     private var permissionGranted = false
     private var interrupted = false
+    private var lastMediaReset: ContinuousClock.Instant?
     private var mediaLost = false
     private var lastInput = ContinuousClock.now
     private var playbackEpoch = 0
@@ -221,6 +229,7 @@ private final class WristMicrophone: @unchecked Sendable {
         }
         observe(AVAudioSession.mediaServicesWereResetNotification) { voice, _ in
             voice.mediaLost = false
+            voice.lastMediaReset = .now
             voice.rebuild("mediaReset")
         }
         observe(.AVAudioEngineConfigurationChange) { voice, note in
@@ -259,16 +268,16 @@ private final class WristMicrophone: @unchecked Sendable {
                 try Task.checkCancellation()
                 permissionGranted = true
                 recover()
-                if route != nil { status = "Connecting to iPhone…" }
-                try await chat.awaitPhone()
+                if route != nil { status = "Connecting…" }
+                try await chat.awaitConnection()
                 try Task.checkCancellation()
-                phoneStarted = true
+                linkStarted = true
                 _ = try await chat.call(["action": "voiceStart", "session": id])
                 var seq = 0
                 let clock = ContinuousClock()
                 while true {
                     try Task.checkCancellation()
-                    let nextPoll = clock.now + .milliseconds(95)
+                    let nextPoll = clock.now + .milliseconds(chat.voicePacketInterval)
                     var pcm = Data()
                     if let route {
                         do {
@@ -283,7 +292,7 @@ private final class WristMicrophone: @unchecked Sendable {
                     let reply = try await chat.call(packet)
                     try Task.checkCancellation()
                     if reply["needsStart"] as? Bool == true {
-                        status = "Reconnecting to iPhone…"
+                        status = "Reconnecting…"
                         report("link")
                         silence(); remoteGeneration = 0; partial = ""
                         _ = try await chat.call(["action": "voiceStart", "session": id])
@@ -343,6 +352,9 @@ private final class WristMicrophone: @unchecked Sendable {
         guard !interrupted, !mediaLost, recovery == nil else { return }
         recovery = Task {
             var delay = 200
+            if let reset = lastMediaReset {
+                try? await ContinuousClock().sleep(until: reset + .milliseconds(650))
+            }
             while !Task.isCancelled && session == id {
                 do {
                     try await WristAudioRoute.waitForForeground()
@@ -351,7 +363,7 @@ private final class WristMicrophone: @unchecked Sendable {
                     route = audio
                     lastInput = .now
                     try schedulePlayback()
-                    status = phoneStarted ? "Listening" : "Connecting to iPhone…"
+                    status = linkStarted ? "Listening" : "Connecting…"
                     report("ready")
                     recovery = nil
                     return
@@ -407,9 +419,9 @@ private final class WristMicrophone: @unchecked Sendable {
         let old = route
         route = nil; old?.close()
         try? AVAudioSession.sharedInstance().setActive(false)
-        if phoneStarted, let link { Task { _ = try? await link.call(["action": "voiceEnd", "session": id]) } }
+        if linkStarted, let link { Task { _ = try? await link.call(["action": "voiceEnd", "session": id]) } }
         link?.onPlaybackInterrupted = nil
-        link = nil; phoneStarted = false; permissionGranted = false; interrupted = false; mediaLost = false
+        link = nil; linkStarted = false; permissionGranted = false; interrupted = false; mediaLost = false
         active = false; partial = ""
     }
 }

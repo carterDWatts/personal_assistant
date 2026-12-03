@@ -42,6 +42,8 @@ targets:
       - path: ../shared/BunnyGlyph.swift
       - path: ../shared/MorningPause.swift
       - path: ../shared/ChatAppearance.swift
+      - path: ../shared/WristReplies.swift
+      - path: ../shared/DeviceKeychain.swift
       - path: ../shared/WristAudio.swift
       - path: ../shared/ChatImages.swift
       - path: ../shared/EmailDrafts.swift
@@ -77,7 +79,7 @@ targets:
   BunnyWatch:
     type: application
     platform: watchOS
-    sources: [Watch, ../shared/BunnyGlyph.swift, ../shared/WristAudio.swift]
+    sources: [Watch, ../shared/BunnyGlyph.swift, ../shared/WristAudio.swift, ../shared/WristReplies.swift, ../shared/DeviceKeychain.swift, ../desktop/VoiceTurn.swift]
     dependencies:
       - target: BunnyFace
         embed: true
@@ -124,7 +126,14 @@ targets:
   BunnyWatchTests:
     type: bundle.unit-test
     platform: watchOS
-    sources: [WatchTests]
+    sources:
+      - path: WatchTests
+      - path: AssistantTests/Fixtures/input.wav
+        buildPhase: resources
+      - path: AssistantTests/Fixtures/interrupt.wav
+        buildPhase: resources
+      - path: Assistant/VoiceSamples/voice-british.m4a
+        buildPhase: resources
     dependencies:
       - target: BunnyWatch
     settings:

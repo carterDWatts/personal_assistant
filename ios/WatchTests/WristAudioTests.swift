@@ -3,16 +3,27 @@ import XCTest
 @testable import BunnyWatch
 
 @MainActor final class WristAudioTests: XCTestCase {
-    func testUnsupportedVoiceProcessingKeepsTheMicrophoneOpenDuringPlayback() async throws {
+    func testNativeDuplexRouteKeepsCapturingDuringPlayback() async throws {
         var modes: [WristAudioRoute.Mode] = []
         let route = try await WristAudioRoute.open { mode in
             modes.append(mode)
-            if mode == .voiceProcessing { throw NSError(domain: NSOSStatusErrorDomain, code: -50) }
             return try await WristAudioRoute.make(mode)
         }
         defer { route.close() }
-        XCTAssertEqual(modes, [.voiceProcessing, .native])
+        XCTAssertEqual(modes, [.native])
         try await verifyInputAndPlayback(route)
+    }
+
+    func testMediaServerFailureWaitsForRecoveryInsteadOfSwitchingModes() async {
+        var attempts = 0
+        do {
+            _ = try await WristAudioRoute.open { _ in
+                attempts += 1
+                throw NSError(domain: NSOSStatusErrorDomain, code: 1836282486)
+            }
+            XCTFail("Expected the media-service error")
+        } catch { XCTAssertEqual((error as NSError).code, 1836282486) }
+        XCTAssertEqual(attempts, 1)
     }
 
     func testExpiredSessionAndInterruptedMicrophoneRecoverWithoutAnotherStart() async throws {
@@ -114,7 +125,7 @@ import XCTest
     var ends = 0, polls = 0, samples = 0
 
     func reportAudio(session: String, stage: String, code: Int) { stages.append(stage) }
-    func awaitPhone() async throws {}
+    func awaitConnection() async throws {}
     func call(_ request: [String: Any]) async throws -> [String: Any] {
         switch request["action"] as? String {
         case "voiceStart":

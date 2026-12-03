@@ -319,6 +319,7 @@ struct SettingsView: View {
                             ForEach(chat.hostVoices) { choice in Text(choice.name).tag(choice.id) }
                         }
                         .onChange(of: hostedVoice) { _, choice in
+                            WatchBridge.shared.syncSettings()
                             hostedPreview.play(choice, voice: chat.liveVoice) { !chat.busy && !chat.liveVoice.speaking }
                         }
                         Button("Hear it again") {
