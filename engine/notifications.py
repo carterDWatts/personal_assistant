@@ -32,7 +32,7 @@ class Push:
         self.cached=(now,token)
         return token
 
-    async def send(self, row):
+    def send(self, row):
         import httpx
         host = 'api.sandbox.push.apple.com' if row['environment']=='sandbox' else 'api.push.apple.com'
         payload = {'aps':{'alert':{'title':config.ASSISTANT_NAME,'body':row['title']},'sound':'default','category':'REMINDER','thread-id':'reminders'},
@@ -44,8 +44,8 @@ class Push:
         expiration=int(time.time()+3600)
         if row.get('kind')=='check_in':
             expiration=min(expiration,int(row['window_end'].timestamp()))
-        async with httpx.AsyncClient(http2=True, timeout=10) as client:
-            result = await client.post(f"https://{host}/3/device/{row['token']}", json=payload, headers={
+        with httpx.Client(http2=True, timeout=10) as client:
+            result = client.post(f"https://{host}/3/device/{row['token']}", json=payload, headers={
                 'authorization':'bearer '+self.token(),'apns-topic':'com.carterwatts.assistant',
                 'apns-push-type':'alert','apns-priority':'10','apns-id':str(row['id']),
                 'apns-collapse-id':str(row['reminder_id']),
@@ -55,6 +55,16 @@ class Push:
 
 class Dispatcher:
     def __init__(self, map_, push=None, compose=None): self.map=map_; self.push=push or Push(); self.compose=compose
+
+    async def _dispatch(self, fn, *args):
+        # A synchronous database client may wait on a delivery row. Run its owner
+        # and the bounded network call together, independently of the chat loop.
+        job = asyncio.create_task(asyncio.to_thread(fn, *args))
+        try:
+            return await asyncio.shield(job)
+        except asyncio.CancelledError:
+            await job  # Finish the receipt before run() closes this connection.
+            raise
 
     def queue(self):
         with self.map.conn.transaction():
@@ -94,8 +104,7 @@ class Dispatcher:
                 except Exception:
                     self.map.execute("update assistant.reminder_deliveries set last_error='Message preparation will retry',retry_at=now()+interval '1 minute' where id=%s and sent_at is null",(candidate['delivery_id'],))
                     return True
-        # Keep each reminder locked through dispatch, so a committed cancellation cannot
-        # race ahead of an unsent notification. Network timeout bounds the lock duration.
+        # Record the inbox message while its conversation context is current.
         with self.map.conn.transaction():
             self.map.execute('select user_id from assistant.owner for update')
             row=self.map.row("select n.*,p.token,p.environment,p.enabled,d.revoked_at,r.title,r.status,r.kind,r.window_start,r.window_end,r.version as current_version from assistant.reminder_deliveries n join assistant.push_devices p on p.device_id=n.device_id join assistant.devices d on d.id=n.device_id join memory.reminders r on r.id=n.reminder_id where n.sent_at is null and n.cancelled_at is null and n.retry_at<=now() order by n.retry_at for update of n,r skip locked limit 1")
@@ -109,13 +118,30 @@ class Dispatcher:
                 if message is None:
                     self.map.execute("update assistant.reminder_deliveries set cancelled_at=now(),last_error='Withheld after context review' where reminder_id=%s and version=%s and scheduled_at=%s and sent_at is null",(row['reminder_id'],row['version'],row['scheduled_at']))
                     return True
-            row['message_id']=self.map.value('select message_id from assistant.outbound where key=%s',('reminder:'+str(row['reminder_id'])+':'+str(row['version'])+':'+row['scheduled_at'].isoformat(),))
-            if row['message_id']:
-                row['title']=self.map.value('select content from memory.messages where id=%s',(row['message_id'],))[:500]
             if not candidate or row['id']!=candidate['delivery_id'] or not message:return True
             row['message_id']=post(self.map,key,message,{'kind':'reminder','id':str(row['reminder_id'])})
             row['title']=message[:500]
-            try: status, reason=await self.push.send(row)
+
+        return await self._dispatch(self._send_reminder, row)
+
+    def _send_reminder(self, row):
+        # A completion or snooze committed after preparation wins. Hold only the
+        # reminder and delivery rows through APNs so chat can still take the owner lock.
+        with self.map.conn.transaction():
+            target = self.map.row("""
+                select p.token, p.environment from assistant.reminder_deliveries n
+                join memory.reminders r on r.id=n.reminder_id
+                join assistant.push_devices p on p.device_id=n.device_id
+                join assistant.devices d on d.id=n.device_id
+                where n.id=%s and n.sent_at is null and n.cancelled_at is null and n.retry_at<=now()
+                and r.status='open' and r.version=n.version and p.enabled and d.revoked_at is null
+                and (r.kind<>'check_in' or r.window_end>now())
+                for update of n,r skip locked
+            """, (row['id'],))
+            if not target:
+                return True
+            row.update(target)
+            try: status, reason=self.push.send(row)
             except Exception: status,reason=503,'transport_unavailable'
             self.map.execute('update assistant.reminder_deliveries set attempts=attempts+1 where id=%s',(row['id'],))
             if status==200:
@@ -128,6 +154,9 @@ class Dispatcher:
 
 
     async def attention(self):
+        return await self._dispatch(self._send_attention)
+
+    def _send_attention(self):
         # Relevance is decided before enqueueing; eligible notices deliver promptly.
         self.map.execute("insert into assistant.attention_deliveries(notice_id,device_id) select a.id,p.device_id from assistant.attention a cross join assistant.push_devices p join assistant.devices d on d.id=p.device_id where a.notify and a.created_at>now()-interval '1 day' and p.enabled and d.revoked_at is null on conflict do nothing")
         with self.map.conn.transaction():
@@ -150,7 +179,7 @@ class Dispatcher:
                 if row['source']=='gmail':
                     from engine.integrations.google import _get, GoogleRequestError
                     try:
-                        fresh=await asyncio.to_thread(_get,'gmail/v1/users/me/messages/'+row['source_id'],{'format':'minimal'})
+                        fresh=_get('gmail/v1/users/me/messages/'+row['source_id'],{'format':'minimal'})
                         eligible=not any(label in fresh.get('labelIds',[]) for label in ('SENT','TRASH','SPAM'))
                     except GoogleRequestError as error:
                         if error.status != 404: raise
@@ -169,7 +198,7 @@ class Dispatcher:
                 text=row['detail'] if row['source']=='job' else row['title']+'\n\n'+row['detail']
                 row['message_id']=self.map.value('select message_id from assistant.outbound where key=%s',('notice:'+str(row['reminder_id']),))
                 row.update(notice=True,version=1,title=text[:500])
-                status,reason=await self.push.send(row)
+                status,reason=self.push.send(row)
             except Exception: status,reason=503,'transport_unavailable'
             if status==200:
                 self.map.execute('update assistant.attention_deliveries set sent_at=now(),last_error=null where id=%s',(row['id'],))

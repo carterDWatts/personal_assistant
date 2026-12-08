@@ -1,9 +1,11 @@
+import asyncio
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from engine.reminders import Reminders, next_time
 from engine.notifications import Dispatcher
 from engine.tools import Tools
-from engine.db import jsonb
+from engine.db import Map, jsonb
 from tst.helpers import MapTest
 
 class reminders_test(MapTest):
@@ -23,7 +25,7 @@ class reminders_test(MapTest):
     def test_task_survives_deadline_and_delivery(self):
         item=self.make()
         class Push:
-            async def send(self,row): return 200,''
+            def send(self,row): return 200,''
         dispatcher=Dispatcher(self.map,Push());dispatcher.queue()
         self.assertTrue(self.run_async(dispatcher.deliver()))
         self.assertEqual(self.map.value('select status from memory.reminders'),'open')
@@ -31,13 +33,42 @@ class reminders_test(MapTest):
         self.assertFalse(self.run_async(dispatcher.deliver()))
         self.assertTrue(self.map.value('select next_notify_at>now() from memory.reminders'))
 
+    def test_slow_push_leaves_chat_free_to_take_the_owner_lock(self):
+        self.make()
+        entered, release = threading.Event(), threading.Event()
+
+        class SlowPush:
+            def send(self, row):
+                entered.set()
+                return (200, '') if release.wait(4) else (503, 'timed_out')
+
+        dispatcher = Dispatcher(self.map, SlowPush())
+        dispatcher.queue()
+
+        async def exercise():
+            sending = asyncio.create_task(dispatcher.deliver())
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+                chat = Map(self.map.url)
+                try:
+                    with chat.conn.transaction():
+                        self.assertIsNotNone(chat.value('select user_id from assistant.owner for update nowait'))
+                finally:
+                    chat.close()
+            finally:
+                release.set()
+                await sending
+
+        self.run_async(exercise())
+        self.assertTrue(self.map.value('select sent_at is not null from assistant.reminder_deliveries'))
+
     def test_new_task_result_supersedes_undelivered_progress(self):
         task=str(uuid.uuid4())
         old=self.map.value("insert into assistant.attention(source,source_id,title,detail,notify,created_at) values('job',%s,'Update','Still researching',true,now()-interval '1 minute') returning id",(task+':progress:one',))
         self.map.execute("insert into assistant.attention(source,source_id,title,detail,notify) values('job',%s,'Update','Finished research',true)",(task+':1',))
         class Push:
             sent=[]
-            async def send(self,row):
+            def send(self,row):
                 self.sent.append(row['title']);return 200,''
         push=Push();dispatcher=Dispatcher(self.map,push)
         self.run_async(dispatcher.attention());self.run_async(dispatcher.attention())
@@ -78,7 +109,7 @@ class reminders_test(MapTest):
         from unittest.mock import patch
         self.map.execute("insert into assistant.attention(source,source_id,title,detail,notify) values('gmail','read-email','A change','You already read it',true)")
         class Push:
-            async def send(self,row): raise AssertionError('Must not notify for trashed mail')
+            def send(self,row): raise AssertionError('Must not notify for trashed mail')
         with patch('engine.integrations.google._get',return_value={'labelIds':['TRASH']}):
             self.assertTrue(self.run_async(Dispatcher(self.map,Push()).attention()))
         self.assertEqual(self.map.value('select count(*) from assistant.attention_deliveries where cancelled_at is not null'),1)
@@ -87,7 +118,7 @@ class reminders_test(MapTest):
         from unittest.mock import patch
         self.map.execute("insert into assistant.attention(source,source_id,title,detail,notify) values('gmail','read-important','A change','Still important',true)")
         class Push:
-            async def send(self,row):return 200,None
+            def send(self,row):return 200,None
         with patch('engine.integrations.google._get',return_value={'labelIds':['INBOX']}):
             self.assertTrue(self.run_async(Dispatcher(self.map,Push()).attention()))
         self.assertEqual(self.map.value('select count(*) from assistant.attention_deliveries where sent_at is not null'),1)
@@ -95,7 +126,7 @@ class reminders_test(MapTest):
     def test_eligible_notices_deliver_without_a_cooldown(self):
         self.map.execute("insert into assistant.attention(source,source_id,title,detail,notify) values('test','one','First','Important first update',true),('test','two','Second','Important second update',true)")
         class Push:
-            async def send(self,row):return 200,''
+            def send(self,row):return 200,''
         dispatcher=Dispatcher(self.map,Push())
         self.assertTrue(self.run_async(dispatcher.attention()))
         self.assertTrue(self.run_async(dispatcher.attention()))
@@ -107,7 +138,7 @@ class reminders_test(MapTest):
         post(self.map,'notice:'+str(notice),'Already in the chat',{'kind':'notice','id':str(notice)})
         self.map.execute('update assistant.outbound set opened_at=now()')
         class Push:
-            async def send(self,row):raise AssertionError('Must not alert after receipt in app')
+            def send(self,row):raise AssertionError('Must not alert after receipt in app')
         self.assertTrue(self.run_async(Dispatcher(self.map,Push()).attention()))
         self.assertEqual(self.map.value('select count(*) from assistant.attention_deliveries where cancelled_at is not null'),1)
 
@@ -116,7 +147,7 @@ class reminders_test(MapTest):
         self.map.execute("update memory.reminders set context='Carter wants me to prepare his brief' where id=%s",(item['id'],))
         async def compose(map_,record):return 'Here is the update you asked for.'
         class Push:
-            async def send(self,row):
+            def send(self,row):
                 assert row['title']=='Here is the update you asked for.'
                 return 200,''
         dispatcher=Dispatcher(self.map,Push(),compose=compose);dispatcher.queue()
@@ -130,7 +161,7 @@ class reminders_test(MapTest):
             await self.api.act({'id':str(item['id']),'version':item['version'],'action':'done'})
             return 'This is no longer needed.'
         class Push:
-            async def send(self,row):raise AssertionError('Completed reminder must not be sent')
+            def send(self,row):raise AssertionError('Completed reminder must not be sent')
         dispatcher=Dispatcher(self.map,Push(),compose=compose);dispatcher.queue()
         self.run_async(dispatcher.deliver())
         self.assertEqual(self.map.value('select count(*) from assistant.outbound'),0)
@@ -150,7 +181,7 @@ class reminders_test(MapTest):
     def test_check_in_does_not_repeat_even_when_clock_is_still_due(self):
         self.check_in()
         class Push:
-            async def send(self,row):return 200,''
+            def send(self,row):return 200,''
         dispatcher=Dispatcher(self.map,Push());dispatcher.queue()
         self.run_async(dispatcher.deliver())
         dispatcher.queue()
@@ -216,7 +247,7 @@ class reminders_test(MapTest):
         self.make()
         class Push:
             calls=0
-            async def send(self,row):
+            def send(self,row):
                 self.calls+=1
                 return 503,'unavailable'
         push=Push();dispatcher=Dispatcher(self.map,push);dispatcher.queue()
