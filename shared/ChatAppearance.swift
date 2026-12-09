@@ -18,7 +18,6 @@ struct Palette {
 // Every placement uses the shared glyph; only the head moves while thinking.
 struct Mark: View {
     let palette: Palette
-    @Environment(\.colorScheme) private var scheme
     var lit = true
     var thinking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,7 +25,7 @@ struct Mark: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !thinking || reduceMotion)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             let tilt = thinking && !reduceMotion ? sin(time * 1.3) * 4 : 0
-            BunnyGlyph(lit: lit, headTilt: tilt, ink: scheme == .dark ? .white : .black.opacity(0.9))
+            BunnyGlyph(lit: lit, headTilt: tilt)
         }
         .accessibilityHidden(true)
     }
