@@ -3,7 +3,8 @@ import SwiftUI
 
 @main struct MakeIcon {
     @MainActor static func render(_ scheme: ColorScheme, to url: URL) throws {
-        let masterRenderer = ImageRenderer(content: BunnyGlyph()
+        let bunny = scheme == .dark ? BunnyGlyph(ink: .white) : BunnyGlyph()
+        let masterRenderer = ImageRenderer(content: bunny
             .frame(width: 1024, height: 1024)
             .background(scheme == .dark ? Color(white: 0.10) : .white)
             .environment(\.colorScheme, scheme))

@@ -4,14 +4,10 @@ import SwiftUI
 struct BunnyGlyph: View {
     var lit = true
     var headTilt: Double = 0
-    var ink: Color?
-    @Environment(\.colorScheme) private var scheme
-    private var bodyColor: Color {
-        ink ?? (scheme == .dark ? Color(white: 0.88) : Color(white: 0.32))
-    }
-    private let accent = Color(red: 0.47, green: 0.63, blue: 0.34)
-    private let moss = Color(red: 0.36, green: 0.50, blue: 0.28)
-    private let sage = Color(red: 0.65, green: 0.73, blue: 0.48)
+    var ink = Color(red: 0.11, green: 0.11, blue: 0.10)
+    private let accent = Color(red: 0.36, green: 0.49, blue: 0.27)
+    private let moss = Color(red: 0.27, green: 0.37, blue: 0.21)
+    private let sage = Color(red: 0.55, green: 0.58, blue: 0.40)
     private let nodes = [CGPoint(x: 0.22, y: 0.70), CGPoint(x: 0.50, y: 0.26),
                          CGPoint(x: 0.80, y: 0.58), CGPoint(x: 0.56, y: 0.82)]
     private let edges = [(0, 1), (1, 2), (0, 3), (3, 2)]
@@ -39,9 +35,9 @@ struct BunnyGlyph: View {
                     for (a, b) in edges {
                         path.move(to: point(a, s)); path.addLine(to: point(b, s))
                     }
-                }.stroke(bodyColor, style: StrokeStyle(lineWidth: s * 0.08, lineCap: .square))
+                }.stroke(ink, style: StrokeStyle(lineWidth: s * 0.08, lineCap: .square))
                 ForEach([0, 2, 3], id: \.self) { index in
-                    Rectangle().fill(bodyColor).frame(width: s * 0.2, height: s * 0.2).position(point(index, s))
+                    Rectangle().fill(ink).frame(width: s * 0.2, height: s * 0.2).position(point(index, s))
                 }
                 ZStack {
                     let base = point(1, s)
@@ -50,7 +46,7 @@ struct BunnyGlyph: View {
                         leaf(at: CGPoint(x: base.x - s * 0.06, y: base.y - s * 0.12),
                              length: s * 0.26, angle: -2.1).fill(moss)
                     }
-                    Rectangle().fill(lit ? accent : bodyColor)
+                    Rectangle().fill(lit ? accent : ink)
                         .frame(width: s * 0.3, height: s * 0.3).position(base)
                     if lit {
                         leaf(at: CGPoint(x: base.x + s * 0.1, y: base.y - s * 0.08),
