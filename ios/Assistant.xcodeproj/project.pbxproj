@@ -77,6 +77,7 @@
 		CFB0B1840C22F1244A8B71A6 /* ChatAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 462A373E5E6865956BEA785A /* ChatAppearance.swift */; };
 		D933E0F46FFAF943751A516F /* MorningPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20E8EB02F163D3815FABDBF /* MorningPause.swift */; };
 		DE85CB8159AB83773B5C0DA4 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09916F194DDAA79391C8ABED /* Chat.swift */; };
+		E0C1C864EBF3C742DC372F0A /* AppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56DCE96A58DA7FFB69F37A4F /* AppearanceTests.swift */; };
 		E1BA9713FE2B53B037D885A2 /* VoicePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31D894A05ED5DBF4515C037 /* VoicePreview.swift */; };
 		E1E8FECDC75AEB6DCBC1DCC4 /* PhotoComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1FE605A6A667D508D20879 /* PhotoComposerTests.swift */; };
 		E7822E63E1E8FC23FFFFAC2E /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED986764FEC8C073175A88FF /* Account.swift */; };
@@ -180,6 +181,7 @@
 		4F5A555D2F2FB3B3905EE366 /* WatchNetworkVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchNetworkVoice.swift; sourceTree = "<group>"; };
 		5063AD0BF055B36F3C136CA7 /* MessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTests.swift; sourceTree = "<group>"; };
 		54BD312561001569101CE03D /* voice-british.m4a */ = {isa = PBXFileReference; path = "voice-british.m4a"; sourceTree = "<group>"; };
+		56DCE96A58DA7FFB69F37A4F /* AppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceTests.swift; sourceTree = "<group>"; };
 		580BE68E2EA7EFBE168FF444 /* identity.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = identity.json; sourceTree = "<group>"; };
 		59843A4D9760A7D370A5F13E /* BunnyWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BunnyWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5C38F2BF47F9E18BB1E354D9 /* MeetingBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingBackground.swift; sourceTree = "<group>"; };
@@ -253,6 +255,7 @@
 			isa = PBXGroup;
 			children = (
 				8AE9B7CCF1325F7B5BDF7691 /* AlarmUITests.swift */,
+				56DCE96A58DA7FFB69F37A4F /* AppearanceTests.swift */,
 				F2F12477FC94F3ED3D826B6C /* EmailReviewTests.swift */,
 				FE1FE605A6A667D508D20879 /* PhotoComposerTests.swift */,
 				CA74C70DCFB1C3907F0518B0 /* ReplayPermissions.swift */,
@@ -787,6 +790,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				662D45019A7E7AB5B959E287 /* AlarmUITests.swift in Sources */,
+				E0C1C864EBF3C742DC372F0A /* AppearanceTests.swift in Sources */,
 				66FF56AE21030B2A105C6BB2 /* EmailReviewTests.swift in Sources */,
 				E1E8FECDC75AEB6DCBC1DCC4 /* PhotoComposerTests.swift in Sources */,
 				EC3C740A01AD6FD1D948F530 /* ReplayPermissions.swift in Sources */,

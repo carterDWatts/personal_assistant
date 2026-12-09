@@ -352,6 +352,7 @@ struct SettingsPopover: View {
     @ObservedObject var chat: Chat
     var body: some View {
         Form {
+            AppearancePicker()
             Picker("Model", selection: $chat.runtime) {
                 Text("Claude").tag("claude-agent-sdk")
                 Text("ChatGPT").tag("codex")
@@ -525,8 +526,9 @@ struct SettingsPopover: View {
 }
 
 @main struct PersonalAssistantApp: App {
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
     init() { signal(SIGPIPE, SIG_IGN) }
     var body: some Scene {
-        WindowGroup { ConversationView() }
+        WindowGroup { ConversationView().preferredColorScheme(appearance.colorScheme) }
     }
 }

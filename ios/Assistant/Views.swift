@@ -301,6 +301,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Appearance") { AppearancePicker().pickerStyle(.segmented) }
                 Section("Model") {
                     Picker("Model", selection: $chat.selectedModel) {
                         Text("Host default").tag("")

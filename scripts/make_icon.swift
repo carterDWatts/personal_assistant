@@ -2,12 +2,11 @@
 import SwiftUI
 
 @main struct MakeIcon {
-    @MainActor static func render(_ scheme: ColorScheme, to url: URL) throws {
-        let bunny = scheme == .dark ? BunnyGlyph(ink: .white) : BunnyGlyph()
-        let masterRenderer = ImageRenderer(content: bunny
+    @MainActor static func render(to url: URL) throws {
+        let masterRenderer = ImageRenderer(content: BunnyGlyph()
             .frame(width: 1024, height: 1024)
-            .background(scheme == .dark ? Color(white: 0.10) : .white)
-            .environment(\.colorScheme, scheme))
+            .background(.white)
+            .environment(\.colorScheme, .light))
         masterRenderer.scale = 1
         // iOS requires no alpha channel, even when every rendered pixel is opaque.
         guard let rendered = masterRenderer.cgImage,
@@ -27,8 +26,7 @@ import SwiftUI
     @MainActor static func main() throws {
         let input = URL(fileURLWithPath: CommandLine.arguments[2])
         if CommandLine.arguments[1] == "--render" {
-            try render(.light, to: input.appendingPathComponent("AppIcon.png"))
-            try render(.dark, to: input.appendingPathComponent("AppIcon-dark.png"))
+            try render(to: input.appendingPathComponent("AppIcon.png"))
             return
         }
         let out = URL(fileURLWithPath: CommandLine.arguments[1])

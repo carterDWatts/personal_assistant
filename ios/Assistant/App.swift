@@ -3,6 +3,8 @@ import Speech
 
 @main struct AssistantApp: App {
     @UIApplicationDelegateAdaptor(Notifications.self) var notifications
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -15,10 +17,14 @@ import Speech
                         SFSpeechRecognizer.requestAuthorization { _ in }
                     }
                 }
-            } else { ConversationView() }
+            } else { conversation }
             #else
-            ConversationView()
+            conversation
             #endif
         }
+    }
+
+    private var conversation: some View {
+        ConversationView().preferredColorScheme(appearance.colorScheme)
     }
 }

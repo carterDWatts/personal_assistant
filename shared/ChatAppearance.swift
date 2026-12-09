@@ -1,5 +1,28 @@
 import SwiftUI
 
+enum AppAppearance: String, CaseIterable {
+    case system = "System", light = "Light", dark = "Dark"
+    static let key = "appAppearance"
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+struct AppearancePicker: View {
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
+
+    var body: some View {
+        Picker("Appearance", selection: $appearance) {
+            ForEach(AppAppearance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+    }
+}
+
 struct Palette {
     #if os(iOS)
     let background = Color(uiColor: .systemBackground)
