@@ -151,6 +151,11 @@ class Host:
 
     async def device_command(self, args):
         from engine.integrations.places import phone_command
+        if args.get('action') == 'browser' and args.get('operation') == 'open' and self.session.browser_turn:
+            from engine.integrations.browser import resume_failed_open
+            _, request, reference = self.session.browser_turn
+            if reference is None:
+                args = resume_failed_open(self.map, self.active, request, args)
         return await phone_command(self, args)
 
     async def spotify_control(self, args):

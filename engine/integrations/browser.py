@@ -16,27 +16,67 @@ def bind_request(args, turn, map_):
         return command
     command['user_requested'] = True
     # Resolve a short acceptance against the message the owner answered.
-    accepted = re.fullmatch(
-        r'(?:(?:yes|please)[, ]+)?(?:can you(?: (?:please )?do (?:it|that|this))?|do (?:it|that|this)|go ahead|yes|yep|sure)(?: please)?[?!. ]*',
-        request.strip(), re.I)
-    if accepted:
-        if notification and notification.get('kind') == 'reminder':
-            request = map_.value('select title from memory.reminders where id=%s', (notification['id'],)) or ''
-        elif notification is None:
-            previous = map_.row(
-                'select role, content from memory.messages where conversation_id='
-                '(select conversation_id from memory.messages where id=%s) and id<%s '
-                "and role in ('user','assistant','system') order by id desc limit 1", (message_id, message_id))
-            if previous and previous['role'] == 'assistant':
-                # In plain chat, resolve yes only against an explicit offer in the
-                # preceding reply, never an older topic in the session.
-                offer = re.search(r'(?:^|[.!?]\s+|\n)(?:would you like me to|shall I|want me to|I can) ([^.!?\n]+)[?.!]?\s*$',
-                                  previous['content'] or '', re.I)
-                if offer:
-                    request = offer.group(1)
+    request = reminder_request(map_, request, notification)
+    if notification is None and _ACCEPT.fullmatch(request.strip()):
+        previous = map_.row(
+            'select role, content from memory.messages where conversation_id='
+            '(select conversation_id from memory.messages where id=%s) and id<%s '
+            "and role in ('user','assistant','system') order by id desc limit 1", (message_id, message_id))
+        if previous and previous['role'] == 'assistant':
+            # In plain chat, resolve yes only against an explicit offer in the
+            # preceding reply, never an older topic in the session.
+            offer = re.search(r'(?:^|[.!?]\s+|\n)(?:would you like me to|shall I|want me to|I can) ([^.!?\n]+)[?.!]?\s*$',
+                              previous['content'] or '', re.I)
+            if offer:
+                request = offer.group(1)
     command['change_scope'] = change_scope(request, args['url'])
     if command['change_scope'] == 'settings':
         command['settings_request'] = request[:500]
+    return command
+
+
+_ACCEPT = re.compile(
+    r'(?:(?:yes|please)[, ]+)?(?:can you(?: (?:please )?do (?:it|that|this))?|do (?:it|that|this)|go ahead|yes|yep|sure)(?: please)?[?!. ]*',
+    re.I)
+_RETRY = re.compile(r'(?:please )?(?:retry|try(?: (?:it |that )?again)?)(?: please)?[.!? ]*', re.I)
+
+
+def reminder_request(map_, text, reference):
+    if reference and reference.get('kind') == 'reminder' and (_ACCEPT.fullmatch(text.strip()) or _RETRY.fullmatch(text.strip())):
+        return map_.value('select title from memory.reminders where id=%s', (reference['id'],)) or ''
+    return text
+
+
+def resume_failed_open(map_, turn_id, request, command):
+    """Carry consent only across adjacent failed opens on this device and site."""
+    if command.get('change_scope') or not _RETRY.fullmatch(request.strip()):
+        return command
+    attempts = map_.rows(
+        "select prev.text,prev.notification,array_agg(c.command->>'url') urls,"
+        " bool_and(c.command->>'action'='browser' and c.command->>'operation'='open'"
+        " and (c.result ? 'error' or c.result->>'declined'='true') is true) failed_opens"
+        " from assistant.turns active cross join lateral ("
+        " select t.* from assistant.turns t where t.user_id=active.user_id and t.device_id=active.device_id"
+        " and t.created_at<active.created_at and t.created_at>=active.created_at-interval '2 hours'"
+        " order by t.created_at desc,t.id desc limit 4) prev"
+        " left join assistant.device_commands c on c.turn_id=prev.id where active.id=%s"
+        " group by prev.id,prev.text,prev.notification,prev.created_at order by prev.created_at desc,prev.id desc",
+        (turn_id,))
+    host = urlsplit(command['url']).netloc.lower()
+    for attempt in attempts:
+        if not attempt['failed_opens'] or any(not url or urlsplit(url).netloc.lower()!=host for url in attempt['urls']):
+            break
+        if _RETRY.fullmatch(attempt['text'].strip()) and not attempt['notification']:
+            continue
+        # Only the selected reminder or the user's original words can authorize
+        # the change. A model's description of a failed task cannot.
+        original = reminder_request(map_, attempt['text'], attempt['notification'])
+        scope = change_scope(original, command['url'])
+        if scope:
+            command = {**command, 'change_scope':scope}
+            if scope == 'settings':
+                command['settings_request'] = original[:500]
+        break
     return command
 
 

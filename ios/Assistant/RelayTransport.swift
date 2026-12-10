@@ -22,6 +22,54 @@ struct RelayError: LocalizedError {
     }
 }
 
+/// Wait for this device to be usable, then verify the claim against the host.
+@MainActor enum BrowserCommandLease {
+    static func run(_ browser: WebsiteBrowser, args: [String: Any],
+                    current: @escaping () -> Bool, foreground: @escaping () -> Bool,
+                    state: @escaping () async throws -> String?) async -> [String: Any] {
+        // A ready response already verified ownership. Consume it once for an
+        // immediate open. Resuming later and applying changes always revalidate.
+        var freshOpen = args["operation"] as? String == "open" && foreground()
+        let claimed = ContinuousClock.now
+        return await browser.run(args) {
+            defer { freshOpen = false }
+            if freshOpen, current(), foreground(), !Task.isCancelled, claimed.duration(to: .now) < .seconds(1) {
+                return true
+            }
+            return try await validate(current: current, foreground: foreground, state: state)
+        }
+    }
+
+    static func validate(current: () -> Bool, foreground: () -> Bool,
+                         wait: Duration = .seconds(90), state: () async throws -> String?) async throws -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: wait)
+        for attempt in 0..<2 {
+            while !foreground() {
+                guard current(), !Task.isCancelled else { return false }
+                guard ContinuousClock.now < deadline else {
+                    throw BrowserCommandError(message: "Bring Bunny Man to the foreground on your iPhone to continue the website task.")
+                }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            guard current(), !Task.isCancelled else { return false }
+            do {
+                let value = try await state()
+                guard current(), !Task.isCancelled else { return false }
+                if value == "expired" { return false }
+                if value == "claimed", foreground() { return true }
+            } catch let error as RelayError where (400..<500).contains(error.status) {
+                throw BrowserCommandError(message: error.localizedDescription)
+            } catch is CancellationError {
+                return false
+            } catch {
+                // Only the ownership check is safe to repeat.
+            }
+            if attempt == 0 { try await Task.sleep(for: .milliseconds(250)) }
+        }
+        throw BrowserCommandError(message: "The iPhone couldn’t verify its browser connection with the host. Check the connection and retry.")
+    }
+}
+
 /// The conversation through the Supabase gateway: durable commands in, persisted events replayed in cursor order.
 /// A live socket waits for events at the gateway; HTTP polling remains the reconnect fallback.
 @MainActor final class RelayTransport: Transport {
@@ -173,23 +221,28 @@ struct RelayError: LocalizedError {
         case "morning_pause":
             if !replaying { emit(payload) }
         case "device_command":
-            guard !replaying, payload["device_id"] as? String == account.deviceID,
+            // An unclaimed command may first arrive on reconnect. The host
+            // grants only one claim and rejects commands from completed turns.
+            guard !replaying || payload["action"] as? String == "browser",
+                  let turn = envelope["turn_id"] as? String, turn == activeTurn,
+                  payload["device_id"] as? String == account.deviceID,
                   let command = payload["command_id"] as? String else { return }
             let generation = playerGeneration
-            let turn = activeTurn
             Task {
                 do {
                     let claimed = try await call("device_command", ["action": "claim", "command_id": command])
                     guard claimed["state"] as? String == "ready", let args = claimed["command"] as? [String: Any],
-                          playerGeneration == generation, activeTurn == turn, turn != nil else { return }
+                          playerGeneration == generation, activeTurn == turn else { return }
 
                     let result: [String: Any]
                     if args["action"] as? String == "browser" {
-                        result = await WebsiteBrowser.shared.run(args) {
-                            guard self.playerGeneration == generation, self.activeTurn == turn, self.inFront else { return false }
-                            let lease = try? await self.call("device_command", ["action":"claim","command_id":command])
-                            return lease?["state"] as? String == "claimed" && self.activeTurn == turn && self.playerGeneration == generation
-                        }
+                        result = await BrowserCommandLease.run(.shared, args: args,
+                            current: { self.playerGeneration == generation && self.activeTurn == turn },
+                            foreground: { UIApplication.shared.applicationState == .active },
+                            state: {
+                                let lease = try await self.call("device_command", ["action":"claim","command_id":command])
+                                return lease["state"] as? String
+                            })
                     } else { result = await Places.shared.run(args) }
                     // Only the receipt is retried. Never repeat the player command.
                     for attempt in 0..<3 {
@@ -385,6 +438,7 @@ struct RelayError: LocalizedError {
         }
         var request = URLRequest(url: Relay.url.appendingPathComponent("functions/v1/assistant"))
         request.httpMethod = "POST"
+        if action == "device_command" { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.timeoutInterval = 20
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue(Relay.key, forHTTPHeaderField: "apikey")

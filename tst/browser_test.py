@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from engine.integrations.browser import bind_request, change_scope, specs
+from engine.integrations.browser import bind_request, change_scope, resume_failed_open, specs
 from engine.tools import ToolError
 
 
@@ -30,6 +30,22 @@ class BrowserTools(unittest.IsolatedAsyncioTestCase):
         source.row.return_value = {'role':'assistant','content':'You said you might cancel your Example subscription.'}
         self.assertEqual(bind_request(args, (10, 'yes', None), source)['change_scope'], '')
         self.assertEqual(bind_request(args, (10, 'yes', {'kind':'notice','id':'other'}), source)['change_scope'], '')
+
+    def test_retry_recovers_the_selected_reminder_only_after_failed_opens(self):
+        site = 'https://example.com/settings'
+        args = {'operation':'open','url':site,'change_scope':''}
+        source = Mock()
+        source.value.return_value = 'Cancel unused Example subscription'
+        original = {'text':'can you','notification':{'kind':'reminder','id':'selected'},
+                    'urls':[site],'failed_opens':True}
+        source.rows.return_value = [{'text':'try please','notification':None,'urls':[site],'failed_opens':True}, original]
+        self.assertEqual(resume_failed_open(source, 'turn', 'try please', args)['change_scope'], 'renewal')
+        for change in [{'failed_opens':False}, {'urls':['https://other.com']}, {'text':'look at my settings','notification':None}]:
+            source.rows.return_value = [{**original, **change}, original]
+            self.assertEqual(resume_failed_open(source, 'turn', 'retry', args)['change_scope'], '')
+        source.reset_mock()
+        self.assertIs(resume_failed_open(source, 'turn', 'try buying tickets', args), args)
+        source.rows.assert_not_called()
 
     def test_scope_comes_from_request_and_target(self):
         site = 'https://example.com/settings'

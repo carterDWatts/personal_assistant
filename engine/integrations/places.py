@@ -24,7 +24,9 @@ async def phone_command(host, args):
     from engine.db import jsonb
     from uuid import uuid4
     command = uuid4()
-    lifetime = 780 if args.get("action") == "browser" else 100
+    browser = args.get("action") == "browser"
+    lifetime = 780 if browser else 100
+    claim_timeout = 90 if browser else 5
     def submit():
         with host.relay.map.conn.transaction():
             host.relay.owner_lock()
@@ -35,14 +37,15 @@ async def phone_command(host, args):
                 (command, jsonb(args), lifetime, host.active, host.relay.worker_id))
             if not row:
                 raise ToolError('This device request is no longer active.')
-            host.relay.emit(row['user_id'], host.active, {'type': 'device_command', 'command_id': str(command), 'device_id': str(row['device_id'])})
+            host.relay.emit(row['user_id'], host.active, {'type': 'device_command', 'action': args['action'],
+                'command_id': str(command), 'device_id': str(row['device_id'])})
     await host.call(submit)
     started = time.monotonic()
     deadline = started + lifetime
     try:
         while time.monotonic() < deadline:
             row = await host.call(host.relay.map.row, 'select result,claimed_at from assistant.device_commands where id=%s', (command,))
-            if row is None or (row['claimed_at'] is None and time.monotonic()-started>5):
+            if row is None or (row['claimed_at'] is None and time.monotonic()-started>claim_timeout):
                 raise ToolError('Open the updated Bunny Man app on this phone, then try again. It has not accepted the device request.')
             result = row['result']
             if result is not None:

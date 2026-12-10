@@ -77,6 +77,48 @@ import XCTest
         XCTAssertFalse(browser.web?.url?.path.contains("unsubscribe") == true)
     }
 
+    func testFreshClaimOpensImmediatelyAndResumedClaimRechecks() async throws {
+        let browser = fixture()
+        defer { browser.close() }
+        let args: [String: Any] = ["operation":"open","session":"test","url":"https://shop.example.com","task":"Read settings","user_requested":true]
+        let fresh = await BrowserCommandLease.run(browser, args:args, current:{true}, foreground:{true}) {
+            XCTFail("The host already granted this open"); return "claimed"
+        }
+        XCTAssertNotNil(fresh["snapshot"])
+        browser.close()
+        var active = false, checks = 0
+        let waiting = Task {
+            await BrowserCommandLease.run(browser, args:args, current:{true}, foreground:{active}) {
+                checks += 1
+                if checks == 1 { throw URLError(.networkConnectionLost) }
+                return "claimed"
+            }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(browser.web)
+        active = true
+        let resumed = await waiting.value
+        XCTAssertNotNil(resumed["snapshot"])
+        XCTAssertEqual(checks,2)
+    }
+
+    func testInactivePhoneAndExpiredClaimGiveDifferentResults() async throws {
+        do {
+            _ = try await BrowserCommandLease.validate(current:{true},foreground:{false},wait:.zero) {
+                XCTFail("No claim should be issued in the background"); return nil
+            }
+            XCTFail("An inactive phone needs to be reopened")
+        } catch let issue as BrowserCommandError {
+            XCTAssertTrue(issue.message.contains("foreground"))
+        }
+        let valid = try await BrowserCommandLease.validate(current:{true},foreground:{true}) { "expired" }
+        XCTAssertFalse(valid)
+        let cancelled = try await BrowserCommandLease.validate(current:{false},foreground:{false}) {
+            XCTFail("Cancelled turns cannot reclaim the browser"); return nil
+        }
+        XCTAssertFalse(cancelled)
+    }
+
     func testExpiredAndLegacyOpen() async throws {
         let browser = fixture()
         defer { browser.close() }
