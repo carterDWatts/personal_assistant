@@ -177,7 +177,7 @@ async def main():
             from engine.notifications import discussion_context
             from engine.meetings import context as meeting_context
             extra = discussion_context(map_,reference) if reference else ""
-            await session.send(text, role=role, extra_context=extra+'\n\n'+meeting_context(meeting),images=images)
+            await session.send(text, role=role, extra_context=extra+'\n\n'+meeting_context(meeting),images=images,notification=reference)
         except RuntimeError as error:
             if interrupted:
                 emit("ready")

@@ -183,7 +183,9 @@ class Host:
         if mode == 'morning':
             from engine.morning import prepare
             extra += "\n\n" + await prepare(self.stream)
-        await self.session.send(turn['text'], role='system' if turn.get('invocation') or turn.get('mode')=='morning' else 'user', extra_context=extra, **({'images':turn['images']} if turn.get('images') else {}))
+        role = 'system' if turn.get('invocation') or turn.get('mode') == 'morning' else 'user'
+        await self.session.send(turn['text'], role=role, extra_context=extra,
+                                images=turn.get('images'), notification=turn.get('notification'))
 
     async def interrupt(self, task):
         if self.session:

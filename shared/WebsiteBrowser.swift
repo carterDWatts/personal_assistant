@@ -17,6 +17,8 @@ import WebKit
     private var decision: CheckedContinuation<Bool, Never>?
     private var session = ""
     private var site = ""
+    private var changeScope = ""
+    private var settingsRequest = ""
     @Published private(set) var task = ""
     private var controlEpoch = 0
     private var blockedRedirect: URLRequest?
@@ -65,6 +67,7 @@ import WebKit
         review = nil; manualTimer?.cancel()
         controlEpoch += 1; handbackOrigin = nil; blockedRedirect = nil; latestSnapshot = nil
         task = ""
+        changeScope = ""; settingsRequest = ""
         web?.stopLoading()
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
@@ -141,7 +144,8 @@ import WebKit
         guard let web, Self.origin(web.url) == site else {
             return ["handoff":true, "message":"The browser is on another origin. Use private sign-in and return to the approved site."]
         }
-        let args: [String: Any] = ["op":op,"origin":site,"token":token,"steps":steps,"offset":offset]
+        let args: [String: Any] = ["op":op,"origin":site,"token":token,"steps":steps,"offset":offset,
+                                      "scope":changeScope,"settingsRequest":settingsRequest]
         // Use the WebKit completion API directly; older simulator runtimes lack the Swift overlay.
         let result = try await web.__callAsyncJavaScript(BrowserPage.script, arguments: args, inFrame: nil, in: .defaultClient)
         return result as? [String: Any] ?? ["error":"The page did not return a result."]
@@ -162,17 +166,27 @@ import WebKit
             if op == "open" {
                 guard let raw = args["url"] as? String, let url = URL(string: raw), let origin = Self.origin(url),
                       let purpose = args["task"] as? String, !purpose.isEmpty else { return ["error":"A public HTTPS site and task are required."] }
+                guard await current() else { return expired }
                 close()
                 displayedHost = url.host ?? origin
-                guard await current() else { return expired }
-                guard await ask("Use the browser?", [purpose, url.absoluteString], "Open website") else {
-                    return ["declined":true,"message":"The user dismissed the browser offer. Leave the website closed."]
+                if args["user_requested"] as? Bool == true {
+                    changeScope = args["change_scope"] as? String ?? ""
+                    settingsRequest = args["settings_request"] as? String ?? ""
+                } else {
+                    // Older hosts cannot distinguish user turns from system events.
+                    guard await ask("Use the browser?", [purpose, url.absoluteString], "Open website") else {
+                        return ["declined":true,"message":"The user dismissed the browser offer."]
+                    }
+                    guard await current() else { return expired }
                 }
-                guard await current() else { return expired }
                 site = origin; session = owner; task = purpose
                 grantUntil = Date().addingTimeInterval(900)
                 web = makePage()
-                load(url)
+                // Some email links perform an action on the very first GET.
+                let entry = url.path + "?" + (url.query ?? "")
+                let actionLink = entry.range(of: #"(?i)(?:^|[/&?=_-])(?:unsubscribe|delete|remove|confirm|approve|send|logout|purchase|submit)(?:$|[/&?=_.-])"#,
+                                             options: .regularExpression) != nil
+                load(actionLink ? URL(string: origin)! : url)
             } else {
                 guard owner == session, Date() < grantUntil, web != nil, await current() else { return expired }
             }
@@ -187,6 +201,7 @@ import WebKit
                 guard await ask("Continue on this website?", [task, origin], "Allow access"),
                       await current(), Self.origin(web?.url) == origin, session == owner else { close(); return expired }
                 site = origin
+                changeScope = ""; settingsRequest = ""
             }
             if !(await settled()) {
                 if blockedRedirect != nil { return ["handoff":true,"message":"The site redirected to another domain. Offer a private handoff to finish that step."] }
@@ -216,14 +231,19 @@ import WebKit
                 let row = try await page("preview", token: token, steps: steps)
                 guard owner == session, epoch == controlEpoch, review == nil else { return expired }
                 guard let details = row["review"] as? [String] else { return row }
-                let approved = await ask("Approve website action?", [task] + details, "Approve")
+                let approved: Bool
+                if row["routine"] as? Bool == true {
+                    approved = true
+                } else {
+                    approved = await ask("Review this change?", [task] + details, "Approve")
+                }
                 if !approved, review?.manual == true {
                     await waitForHandback()
                     guard owner == session, review?.manual != true, await current() else { return expired }
                     return ["inspect_again":true,"message":"The user took control and handed the page back. Read what changed before continuing."]
                 }
                 guard approved, await current(),
-                      owner == session, epoch == controlEpoch, Date() < grantUntil else { return ["error":"The action was not approved or control changed."] }
+                      owner == session, epoch == controlEpoch, review == nil, Date() < grantUntil else { return ["error":"The action was not approved or control changed."] }
                 latestSnapshot = nil
                 return try await page("apply", token: token, steps: steps)
             }

@@ -26,6 +26,7 @@ class Session:
         self.before_tool = before_tool
         self.spotify_control = spotify_control
         self.device_command = device_command
+        self.browser_turn = None
         self.sent_snapshot = None
         self.context_revision = 0
         self.prepared = context.PreparedContext(map_)
@@ -35,6 +36,12 @@ class Session:
         self.read_only = False
         self.morning = False
         self.routine_id = None
+
+    async def dispatch_device(self, args):
+        if args.get("action") == "browser":
+            from engine.integrations.browser import bind_request
+            args = bind_request(args, self.browser_turn, self.map)
+        return await self.device_command(args)
 
     async def open(self, mode="talk", *, begin_morning=True):
         self.segment_id, resume, self.seed = self.conv.resolve(mode)
@@ -53,7 +60,7 @@ class Session:
                 "select exists(select 1 from memory.messages where conversation_id=%s"
                 " and role in ('user','assistant') and created_at > now()-interval '30 minutes')", (self.routine_id,)))
             system += "\n\n" + prompt('review' if kind=='review' else 'morning')
-        specs = self.tools.read_specs(self.spotify_control, self.device_command)
+        specs = self.tools.read_specs(self.spotify_control, self.dispatch_device if self.device_command else None)
         if self.morning:
             from engine.routine import spec
             specs.append(spec(self.tools,self.routine_id))
@@ -80,7 +87,7 @@ class Session:
         if mode == "morning" and begin_morning:
             await self.send("Begin the morning session.", role="system")
 
-    async def send(self, text, role="user", *, extra_context="", images=None):
+    async def send(self, text, role="user", *, extra_context="", images=None, notification=None):
         # Refresh on every turn, including resumed sessions. Model context is a cache.
         self.pause_anchor = None
         started = time.monotonic()
@@ -134,6 +141,7 @@ class Session:
             saved(image_ids)
         if timing := getattr(self.io, "timing", None):
             timing("context_seconds", time.monotonic() - started)
+        self.browser_turn = (mid, text, notification) if role == "user" else None
         try:
             answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id, mid,
                        f"{opening}\n\n{extra_context}\n\n" + ("The user says:" if role=="user" else "System event (not a user message):") + f"\n{text}", images=image_content)
@@ -151,6 +159,7 @@ class Session:
             self.ended_by = "error"
             raise
         finally:
+            self.browser_turn = None
             if self.auto_memory:
                 memory_worker.kick(self.runtime.name)
 

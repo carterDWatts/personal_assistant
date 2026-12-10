@@ -61,18 +61,36 @@ enum BrowserPage {
         return {url:e.href};
       }
       const review = [];
+      let routine = true, searchFields = true, requestedFields = true;
+      const request = settingsRequest.toLowerCase();
+      const words = s => s.toLowerCase().trim().replace(/\s+/g,' ');
+
       for (const [index,step] of steps.entries()) {
         const e=resolve(step.control), k=kind(e), name=label(e) || k;
         if ('value' in step) {
           if (!['field','select'].includes(k) || typeof step.value !== 'string' || step.value.length>2000) return {error:"Unsupported field."};
           if (k==='select' && [...e.options].filter(o=>o.text===step.value && !o.disabled).length!==1) return {error:"Choose a listed option."};
+          const search = e.type==='search' || (e.form?.getAttribute('role')==='search' && k==='field');
+          const setting = scope==='settings' && !!step.value.trim() &&
+            request.includes(words(name)) && request.includes(words(step.value)) && !e.isContentEditable;
+          searchFields &&= search;
+          requestedFields &&= setting;
+          routine &&= search || setting;
           review.push(name+' → '+step.value);
         } else {
           if ((k!=='button' && !(k==='link' && new URL(e.href).origin===origin && !e.hasAttribute('download'))) || index !== steps.length-1) return {error:"Place one button click last, after the fields."};
+          const title = words(name);
+          const pane = e.getAttribute('role') === 'tab' && e.getAttribute('aria-controls') && !e.form;
+          const navigation = index===0 && (pane || /^(?:account settings|settings|preferences|manage (?:my )?(?:plan|membership|subscription)|show (?:more|less)|next page|previous page)$/.test(title));
+          const search = searchFields && /^(?:search|show results)$/.test(title);
+          const settings = scope==='settings' && requestedFields && index>0 && /^(?:save|save (?:changes|preferences|settings)|apply changes)$/.test(title);
+          const renewal = scope==='renewal' && index===0 &&
+            /^(?:(?:yes,? |confirm |continue to )?(?:cancel|end) (?:my |the )?(?:subscription|membership|plan)|(?:turn off|disable|stop|cancel) (?:automatic |auto[- ]?)?renewal|confirm cancellation)$/.test(title);
+          routine &&= navigation || search || settings || renewal;
           review.push('Press '+name);
         }
       }
-      if (op==='preview') return {review};
+      if (op==='preview') return {review,routine};
       if (op!=='apply') return {error:"Unsupported operation."};
       globalThis.bunnyPage=null;
       for (const step of steps) {

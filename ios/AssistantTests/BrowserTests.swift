@@ -12,6 +12,8 @@ import XCTest
     <label>Delivery day <input id="day"></label>
     <button onclick="document.querySelector('#status').innerText='Saved '+day.value">Save settings</button>
     <a href="/help">Help</a>
+    <button onclick="document.querySelector('#status').innerText='Renewal off'">Turn off auto-renewal</button>
+    <button onclick="document.querySelector('#status').innerText='Sent'">Send message</button>
     """
     private func fixture() -> WebsiteBrowser {
         WebsiteBrowser { [form] web, request in web.loadHTMLString(form, baseURL: request.url) }
@@ -27,12 +29,67 @@ import XCTest
     private func run(_ browser: WebsiteBrowser, _ op: String, _ fields: [String: Any] = [:]) async -> [String: Any] {
         await browser.run(fields.merging(["operation":op,"session":"test"]) { _, new in new }) { true }
     }
-    private func open(_ browser: WebsiteBrowser) async throws -> [String: Any] {
-        let pending = Task { await run(browser,"open",["url":"https://shop.example.com/settings","task":"Change delivery day"]) }
-        try await wait("Missing access review") { browser.review != nil }
+    private func open(_ browser: WebsiteBrowser, scope: String = "", request: String = "") async throws -> [String: Any] {
+        let result = await run(browser,"open",["url":"https://shop.example.com/settings","task":"Manage account settings",
+                                               "user_requested":true,"change_scope":scope,"settings_request":request])
+        XCTAssertNil(browser.review)
+        return result
+    }
+
+    func testRequestedRenewalChangeAndMessageBoundary() async throws {
+        let browser = fixture()
+        defer { browser.close() }
+        let first = try await open(browser, scope:"renewal")
+        let controls = try XCTUnwrap(first["controls"] as? [[String: Any]])
+        let renewal = try XCTUnwrap(controls.first { $0["label"] as? String == "Turn off auto-renewal" }?["control"])
+        let send = try XCTUnwrap(controls.first { $0["label"] as? String == "Send message" }?["control"])
+        let result = await run(browser,"act",["snapshot":try XCTUnwrap(first["snapshot"]),"steps":[["control":renewal]]])
+        XCTAssertEqual(result["dispatched"] as? Bool, true)
+        let next = await run(browser,"read")
+        XCTAssertTrue((next["text"] as? String)?.contains("Renewal off") == true)
+        let pending = Task { await run(browser,"act",["snapshot":next["snapshot"]!, "steps":[["control":send]]]) }
+        try await wait("Sending requires a review") { browser.review != nil }
+        browser.decide(false, id:try XCTUnwrap(browser.review?.id))
+        let declined = await pending.value
+        XCTAssertNotNil(declined["error"])
+    }
+
+    func testRequestedFieldsSaveWithoutAnotherPrompt() async throws {
+        let browser = fixture()
+        defer { browser.close() }
+        let first = try await open(browser, scope:"settings", request:"Change my delivery day to Friday on Example")
+        let rows = try XCTUnwrap(first["controls"] as? [[String: Any]])
+        let field = try XCTUnwrap(rows.first { $0["kind"] as? String == "field" }?["control"])
+        let save = try XCTUnwrap(rows.first { $0["label"] as? String == "Save settings" }?["control"])
+        let result = await run(browser,"act",["snapshot":try XCTUnwrap(first["snapshot"]),
+                                              "steps":[["control":field,"value":"Friday"],["control":save]]])
+        XCTAssertEqual(result["dispatched"] as? Bool,true)
+        let after = await run(browser,"read")
+        XCTAssertTrue((after["text"] as? String)?.contains("Saved Friday") == true)
+    }
+
+    func testOneClickEmailLinkStartsAtTheSite() async throws {
+        let browser = fixture()
+        defer { browser.close() }
+        _ = await run(browser,"open",["url":"https://shop.example.com/unsubscribe?token=example","task":"Check my subscription","user_requested":true])
+        XCTAssertEqual(browser.web?.url?.host, "shop.example.com")
+        XCTAssertTrue(browser.web?.url?.query == nil)
+        XCTAssertFalse(browser.web?.url?.path.contains("unsubscribe") == true)
+    }
+
+    func testExpiredAndLegacyOpen() async throws {
+        let browser = fixture()
+        defer { browser.close() }
+        let args: [String: Any] = ["operation":"open","session":"test","url":"https://shop.example.com","task":"Look up my settings"]
+        let expired = await browser.run(args.merging(["user_requested":true]) { _,new in new }) { false }
+        XCTAssertNotNil(expired["error"])
         XCTAssertNil(browser.web)
-        browser.decide(true, id: try XCTUnwrap(browser.review?.id))
-        return await pending.value
+        let pending = Task { await browser.run(args) { true } }
+        try await wait("Legacy host must ask before opening") { browser.review != nil }
+        XCTAssertNil(browser.web)
+        browser.decide(false, id:try XCTUnwrap(browser.review?.id))
+        let result = await pending.value
+        XCTAssertEqual(result["declined"] as? Bool,true)
     }
 
     func testReviewAndVerifyAForm() async throws {
