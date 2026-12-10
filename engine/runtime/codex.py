@@ -202,7 +202,11 @@ class CodexRuntime:
                     name = params["tool"]
                     spec = self.tools.get(name)
                     yield Event("tool_use", name=name, payload=params.get("arguments", {}))
+                    tool_started = asyncio.get_running_loop().time()
                     answer, failed = await run(spec, params["arguments"]) if spec else ("Unknown tool", True)
+                    if name == "website_browser":
+                        # The owner may spend several minutes signing in or reviewing a form.
+                        started += asyncio.get_running_loop().time() - tool_started
                     from engine.images import tool_content
                     answer, tool_images = tool_content(answer)
                     content=[{"type":"inputText","text":answer}]+[{"type":"inputImage","imageUrl":"data:"+image["mime"]+";base64,"+image["data"]} for image in tool_images]

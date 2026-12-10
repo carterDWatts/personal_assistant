@@ -426,6 +426,7 @@ struct SignInView: View {
 struct ConversationView: View {
     @ObservedObject private var focusTimer = Pomodoro.shared
     @StateObject private var chat = Chat()
+    @ObservedObject private var browser = WebsiteBrowser.shared
     @ObservedObject private var account = Account.shared
     @State private var showDay = false
     @State private var showSettings = false
@@ -442,6 +443,7 @@ struct ConversationView: View {
         VStack(spacing: 0) {
             header
             conversation
+            BrowserTaskBar(browser: browser)
             PomodoroButton(timer: focusTimer, accent: palette.accent).padding(.horizontal, 20)
             if let error = chat.voiceError {
                 Text(error).font(.caption).foregroundStyle(palette.muted)
@@ -466,6 +468,7 @@ struct ConversationView: View {
         .onChange(of: chat.voice) { _, active in if !active { typing = false } }
         .background(palette.background.ignoresSafeArea())
         .tint(palette.accent)
+        .sheet(item: $browser.review) { BrowserReviewView(browser: browser, request: $0) }
         .sheet(isPresented: $showMoney) {
             MoneyView(palette: palette, load: chat.moneyRequest, connect: {
                 try await chat.authorize(provider: "plaid", grant: nil)

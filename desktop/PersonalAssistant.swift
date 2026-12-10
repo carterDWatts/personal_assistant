@@ -401,6 +401,7 @@ struct SettingsPopover: View {
 @MainActor struct ConversationView: View {
     @ObservedObject private var focusTimer = Pomodoro.shared
     @StateObject private var chat = Chat()
+    @ObservedObject private var browser = WebsiteBrowser.shared
     @State private var showMemory = true
     @State private var showSettings = false
     @State private var showConnections = false
@@ -456,6 +457,7 @@ struct SettingsPopover: View {
             }
         }
         .toolbarBackground(palette.background, for: .windowToolbar)
+        .sheet(item: $browser.review) { BrowserReviewView(browser: browser, request: $0) }
         .sheet(isPresented: $chat.showInbox) { MessageInbox(palette: palette, request: chat.inboxRequest, open: chat.openInbox).frame(minWidth: 480, minHeight: 500) }
         .sheet(isPresented: $chat.showEmailDrafts) { EmailDraftsView(initialID: chat.emailDraftID, request: chat.emailRequest).frame(minWidth: 540, minHeight: 580) }
         .sheet(isPresented: $showImport) { ContextImportView(upload: chat.importPart, refresh: chat.imports, runtime: chat.runtime) }
@@ -511,6 +513,7 @@ struct SettingsPopover: View {
                     }.padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 14)
                         .frame(maxWidth: column).frame(maxWidth: .infinity)
             }
+            BrowserTaskBar(browser: browser)
             PomodoroButton(timer: focusTimer, accent: palette.accent).frame(maxWidth: column).padding(.horizontal, 32)
             MeetingBanner(library: chat.meetings, capture: chat.meetingCapture) { showMeetings = true }
                 .frame(maxWidth: column).padding(.horizontal, 32).padding(.bottom, 8)

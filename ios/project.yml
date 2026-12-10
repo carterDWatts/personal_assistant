@@ -35,6 +35,8 @@ targets:
       - path: ../shared/MoneyView.swift
       - path: ../shared/Pomodoro.swift
       - path: ../shared/PomodoroState.swift
+      - path: ../shared/BrowserPage.swift
+      - path: ../shared/WebsiteBrowser.swift
       - path: ../shared/Places.swift
       - path: ../shared/PlanNotes.swift
       - path: ../shared/integrations.json

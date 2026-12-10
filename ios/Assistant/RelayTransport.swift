@@ -66,6 +66,7 @@ struct RelayError: LocalizedError {
     }
 
     func connect(clear: Bool) {
+        WebsiteBrowser.shared.close()
         playerGeneration += 1
         Spotify.shared.cancel()
         poller?.cancel(); socket.close(); endBackgroundReply(); generation = UUID(); draining = nil
@@ -182,13 +183,20 @@ struct RelayError: LocalizedError {
                     guard claimed["state"] as? String == "ready", let args = claimed["command"] as? [String: Any],
                           playerGeneration == generation, activeTurn == turn, turn != nil else { return }
 
-                    let result = await Places.shared.run(args)
+                    let result: [String: Any]
+                    if args["action"] as? String == "browser" {
+                        result = await WebsiteBrowser.shared.run(args) {
+                            guard self.playerGeneration == generation, self.activeTurn == turn, self.inFront else { return false }
+                            let lease = try? await self.call("device_command", ["action":"claim","command_id":command])
+                            return lease?["state"] as? String == "claimed" && self.activeTurn == turn && self.playerGeneration == generation
+                        }
+                    } else { result = await Places.shared.run(args) }
                     // Only the receipt is retried. Never repeat the player command.
                     for attempt in 0..<3 {
                         do { _ = try await call("device_command", ["action": "finish", "command_id": command, "result": result]); break }
                         catch { if attempt < 2 { try? await Task.sleep(for: .seconds(1)) } }
                     }
-                } catch { emit(["type": "status", "text": "Maps could not connect. Please try again."]) }
+                } catch { emit(["type": "status", "text": "The device action could not report its result. Check its status before retrying."]) }
             }
         default:
             emit(payload)
@@ -286,6 +294,7 @@ struct RelayError: LocalizedError {
     }
 
     func stop() {
+        WebsiteBrowser.shared.close()
         playerGeneration += 1
         Spotify.shared.cancel()
         guard let turn = activeTurn ?? audioTurn else { return }
@@ -315,7 +324,7 @@ struct RelayError: LocalizedError {
 
     func receivedReply() { endBackgroundReply() }
 
-    func close() { generation = UUID(); draining = nil; endBackgroundReply(); playerGeneration += 1; poller?.cancel(); socket.close(); Spotify.shared.cancel() }
+    func close() { WebsiteBrowser.shared.close(); generation = UUID(); draining = nil; endBackgroundReply(); playerGeneration += 1; poller?.cancel(); socket.close(); Spotify.shared.cancel() }
 
     func reminderRequest(_ action: String, _ args: [String: Any]) async throws -> [String: Any] { try await call(action, args) }
     func importPart(_ args: [String: Any]) async throws { _ = try await call("import_part", args) }

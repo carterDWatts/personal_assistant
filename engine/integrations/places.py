@@ -24,20 +24,21 @@ async def phone_command(host, args):
     from engine.db import jsonb
     from uuid import uuid4
     command = uuid4()
+    lifetime = 780 if args.get("action") == "browser" else 100
     def submit():
         with host.relay.map.conn.transaction():
             host.relay.owner_lock()
             host.relay.check()
-            row = host.relay.map.row("insert into assistant.device_commands(id,user_id,device_id,turn_id,command)"
-                " select %s,user_id,device_id,id,%s from assistant.turns where id=%s and worker_id=%s"
+            row = host.relay.map.row("insert into assistant.device_commands(id,user_id,device_id,turn_id,command,expires_at)"
+                " select %s,user_id,device_id,id,%s,clock_timestamp()+make_interval(secs=>%s) from assistant.turns where id=%s and worker_id=%s"
                 " and status='running' and not cancel_requested returning user_id,device_id",
-                (command, jsonb(args), host.active, host.relay.worker_id))
+                (command, jsonb(args), lifetime, host.active, host.relay.worker_id))
             if not row:
                 raise ToolError('This device request is no longer active.')
             host.relay.emit(row['user_id'], host.active, {'type': 'device_command', 'command_id': str(command), 'device_id': str(row['device_id'])})
     await host.call(submit)
     started = time.monotonic()
-    deadline = started + 100
+    deadline = started + lifetime
     try:
         while time.monotonic() < deadline:
             row = await host.call(host.relay.map.row, 'select result,claimed_at from assistant.device_commands where id=%s', (command,))
@@ -48,7 +49,7 @@ async def phone_command(host, args):
                 if result.get('error'):
                     raise ToolError(result['error'])
                 return result
-            await asyncio.sleep(.2)
-        raise ToolError('Open Bunny Man on your phone to use its maps and location tools. The phone did not return a result.')
+            await asyncio.sleep(.8 if args.get("action") == "browser" else .2)
+        raise ToolError('The phone did not return a result. Check the website or app before retrying any change.')
     finally:
         await host.call(host.relay.map.execute, 'update assistant.device_commands set expires_at=least(expires_at,clock_timestamp()) where id=%s', (command,))

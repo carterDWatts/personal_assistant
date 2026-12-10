@@ -249,6 +249,7 @@ final class Chat: ObservableObject {
     }
 
     private func connectionClosed(_ message: String) {
+        WebsiteBrowser.shared.close()
         morningPause.cancel()
         connectionDeadline?.cancel(); connectionDeadline = nil
         if let pendingSubmission, draft.isEmpty { draft = pendingSubmission }
@@ -345,8 +346,12 @@ final class Chat: ObservableObject {
             refreshConnections()
         case "device_command":
             guard let id = event["request_id"] as? String, let args = event["command"] as? [String: Any] else { return }
+            let turn = streamingID
             Task {
-                let result = await Places.shared.run(args)
+                let result: [String: Any]
+                if args["action"] as? String == "browser" {
+                    result = await WebsiteBrowser.shared.run(args) { self.connected && self.busy && turn != nil && self.streamingID == turn }
+                } else { result = await Places.shared.run(args) }
                 write(["type":"device_result", "request_id":id, "result":result])
             }
         case "spotify_control":
@@ -519,6 +524,7 @@ final class Chat: ObservableObject {
     }
 
     func stop() {
+        WebsiteBrowser.shared.close()
         imageGeneration += 1
         endVoice()
         if voiceTurn.interrupt(busy: busy) { write(["type": "stop"]) }

@@ -87,7 +87,7 @@ async def main():
         device_requests[request_id] = future
         emit('device_command', request_id=request_id, command=args)
         try:
-            result = await asyncio.wait_for(future, 90)
+            result = await asyncio.wait_for(future, 780 if args.get("action") == "browser" else 90)
             if result.get('error'):
                 from engine.tools import ToolError
                 raise ToolError(result['error'])

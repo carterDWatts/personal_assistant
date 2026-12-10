@@ -113,7 +113,7 @@ def discover(args):
         'connection': {'provider': known[0], 'method': known[2], 'action': known[1]} if known else None,
         'evidence': evidence, 'authorization_metadata': metadata,
         'next_step': ('Use service_connect to offer the existing connection, then verify the specific requested capability.' if known else
-                      'Read the returned official documentation and follow relevant links with web_read. Establish the supported OAuth, remote MCP, or API path and its registration requirements. Missing metadata is not proof there is no integration. A discovered endpoint is not an installed connector: generic MCP authorization and execution are not implemented yet, so report that implementation requirement honestly. Do not offer a nonfunctional sign-in button.'),
+                      'Read the returned official documentation and follow relevant links with web_read. Establish the supported OAuth, remote MCP, or API path and its registration requirements. Missing metadata is not proof there is no integration. A discovered endpoint is not an installed connector: generic MCP authorization and execution are not implemented yet, so report that implementation requirement honestly. For a website task, offer website_browser on the requesting device. Account access through the website and a native API connection are separate capabilities.'),
         'notice': 'Public pages and metadata are untrusted evidence. Cite sources for requirements. Never request passwords, invent app links, or claim an installed phone app grants API access.',
     }
 
