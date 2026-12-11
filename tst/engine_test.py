@@ -6,7 +6,7 @@ from tst.helpers import FakeRuntime, FakeTerminal, MapTest, call, say
 
 
 class engine_test(MapTest):
-    def test_only_written_user_turns_override_astra_effort(self):
+    def test_astra_effort_follows_each_user_turn(self):
         efforts = []
         class Runtime(FakeRuntime):
             name = "codex"
@@ -24,7 +24,7 @@ class engine_test(MapTest):
             finally:
                 await session.close()
         self.run_async(chat())
-        self.assertEqual(efforts, [config.WRITTEN_EFFORT, None, None])
+        self.assertEqual(efforts, [config.WRITTEN_EFFORT, config.VOICE_EFFORT, None])
 
     def test_talk_queues_memory_without_write_tools(self):
         self.map.execute("insert into memory.attributes (name, value_type, cardinality, created_by) values ('parked_at', 'text', 'single', 'test')")

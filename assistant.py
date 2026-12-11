@@ -14,6 +14,7 @@ Environment:
   ASSISTANT_TEST_DATABASE_URL      the test map, used with --test or ASSISTANT_ENV=test
   ASSISTANT_MODEL                  model for the runtime, default claude-opus-5
   ASSISTANT_EFFORT                 default runtime effort (low, medium or high)
+  ASSISTANT_VOICE_EFFORT            Astra reasoning effort for spoken user turns, default medium
   ASSISTANT_WRITTEN_EFFORT         Astra reasoning effort for written user turns, default high
   ASSISTANT_SESSION_BUDGET_USD     hard cap per session, default 2.00
   ASSISTANT_DEVICE                 name of this device, default the hostname
