@@ -190,7 +190,7 @@ class Host:
             extra += "\n\n" + await prepare(self.stream)
         role = 'system' if turn.get('invocation') or turn.get('mode') == 'morning' else 'user'
         await self.session.send(turn['text'], role=role, extra_context=extra,
-                                images=turn.get('images'), notification=turn.get('notification'))
+                                images=turn.get('images'), notification=turn.get('notification'), speech=bool(turn.get('speech')))
 
     async def interrupt(self, task):
         if self.session:

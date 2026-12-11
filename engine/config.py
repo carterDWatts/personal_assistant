@@ -21,6 +21,7 @@ MODEL = os.environ.get("ASSISTANT_MODEL", "claude-opus-5")
 ASTRA_MODEL = "gpt-6.2-astra"
 OPENAI_MODEL = os.environ.get("ASSISTANT_OPENAI_MODEL") or ASTRA_MODEL
 EFFORT = os.environ.get("ASSISTANT_EFFORT", "medium")
+WRITTEN_EFFORT = os.environ.get("ASSISTANT_WRITTEN_EFFORT", "high")
 DEVICE = os.environ.get("ASSISTANT_DEVICE", socket.gethostname().split(".")[0])
 SESSION_BUDGET_USD = float(os.environ.get("ASSISTANT_SESSION_BUDGET_USD", "2.00"))
 SEED_MESSAGES = 30

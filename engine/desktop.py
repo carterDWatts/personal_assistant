@@ -159,7 +159,7 @@ async def main():
 
     interrupted = False
 
-    async def reply(text, reference=None, images=None, role="user", meeting=None, pause_anchor=None):
+    async def reply(text, reference=None, images=None, role="user", meeting=None, pause_anchor=None, speech=False):
         nonlocal interrupted, session
         interrupted = False
         try:
@@ -177,7 +177,7 @@ async def main():
             from engine.notifications import discussion_context
             from engine.meetings import context as meeting_context
             extra = discussion_context(map_,reference) if reference else ""
-            await session.send(text, role=role, extra_context=extra+'\n\n'+meeting_context(meeting),images=images,notification=reference)
+            await session.send(text, role=role, extra_context=extra+'\n\n'+meeting_context(meeting),images=images,notification=reference,speech=speech)
         except RuntimeError as error:
             if interrupted:
                 emit("ready")
@@ -303,7 +303,7 @@ async def main():
                     text = message.get("text", "").strip()
                     if text:
                         session.io.waiting=None
-                        active = asyncio.create_task(reply(text, message.get("notification"), message.get("images"), meeting=message.get("meeting_context")))
+                        active = asyncio.create_task(reply(text, message.get("notification"), message.get("images"), meeting=message.get("meeting_context"), speech=bool(message.get("speech"))))
                 elif action == "stop" and session:
                     interrupted = bool(active and not active.done())
                     if not interrupted:

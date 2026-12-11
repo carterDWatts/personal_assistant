@@ -34,6 +34,10 @@ class ToolError(Exception):
     pass
 
 
+class DeviceUnavailable(ToolError):
+    """The device could not deliver a confirmed result for this command."""
+
+
 class ConnectionRequired(ToolError):
     def __init__(self, message, action, details=None):
         super().__init__(message)
@@ -158,7 +162,22 @@ class Tools:
 
     async def conversation_history(self, args):
         """Read or search the shared transcript, including older conversations on other devices.
-        Results are newest first; pass before_id from the oldest returned message to read further back."""
+        Results are newest first; pass before_id from the oldest returned message to read further back.
+        For a previous user message, pass its id as attempts_for to inspect tool calls and results in order.
+        A returned tool result alone does not verify an external change."""
+        if "attempts_for" in args:
+            rows = self.map.rows(
+                "select m.id,coalesce(m.payload->>'call',m.payload->>'result_for') as tool,"
+                " coalesce(m.payload->'input'->>'operation',m.payload->'input'->>'action') as operation,"
+                " case when m.payload ? 'call' then 'called' when m.payload->>'is_error'='true' then 'failed'"
+                " else 'returned' end as status from memory.messages u join memory.messages m"
+                " on m.conversation_id=u.conversation_id and m.seq>u.seq"
+                " where u.id=%s and u.role='user' and m.role='tool'"
+                " and m.seq < coalesce((select min(n.seq) from memory.messages n"
+                " where n.conversation_id=u.conversation_id and n.seq>u.seq and n.role in ('user','system')),2147483647)"
+                " and (%s::bigint is null or m.id<%s) order by m.seq desc limit %s",
+                (args['attempts_for'], args.get('before_id'), args.get('before_id'), args.get('limit', 30)))
+            return list(reversed(rows))
         return self.map.rows(
             "select id, conversation_id, role, content, created_at, payload->'images' as images from memory.messages"
             " where role in ('user','assistant') and content is not null"
@@ -416,7 +435,7 @@ class Tools:
         return [
             ToolSpec("attention_list", _doc(self.attention_list), _obj({"query": _s("optional topic")}, []), self.attention_list),
             ToolSpec("context_import_search", _doc(self.context_import_search), _obj({"query": _s("topic or phrase"), "entity_id": _s("entity UUID to follow source evidence"), "import_id": _s("import UUID to read its recording"), "offset": _i("page offset",minimum=0)}, []), self.context_import_search),
-            ToolSpec("conversation_history", _doc(self.conversation_history), _obj({"query": _s("optional topic or item, not a phrase containing relative dates"), "from_day":_s('Inclusive YYYY-MM-DD in the user timezone'), "to_day":_s('Inclusive YYYY-MM-DD in the user timezone'), "before_id": _i("page before this message id"), "limit": _i("page size", minimum=1, maximum=100)}, []), self.conversation_history),
+            ToolSpec("conversation_history", _doc(self.conversation_history), _obj({"attempts_for": _i("user message id whose tool attempts to inspect", minimum=1), "query": _s("optional topic or item, not a phrase containing relative dates"), "from_day":_s('Inclusive YYYY-MM-DD in the user timezone'), "to_day":_s('Inclusive YYYY-MM-DD in the user timezone'), "before_id": _i("page before this message id"), "limit": _i("page size", minimum=1, maximum=100)}, []), self.conversation_history),
             ToolSpec("map_search", _doc(self.map_search), _obj({"query": _s("word or phrase")}, ["query"]), self.map_search),
             ToolSpec("entity_view", _doc(self.entity_view), _obj({"entity_id": entity_id}, ["entity_id"]), self.entity_view),
             ToolSpec("fact_history", _doc(self.fact_history),
@@ -523,5 +542,7 @@ async def run(spec, args):
     except ToolError as e:
         return str(e), True
     except Exception as e:  # noqa: BLE001 - database errors are the model's problem to react to
-        return f"{type(e).__name__}: operation failed; no changes were saved.", True
+        if isinstance(getattr(spec.fn, "__self__", None), Tools):
+            return f"{type(e).__name__}: operation failed; no changes were saved.", True
+        return f"{type(e).__name__}: the tool did not return a result. Verify any external change before retrying.", True
     return dumps(result), False

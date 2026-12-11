@@ -58,6 +58,7 @@ class ClaudeAgentSDKRuntime:
             await self.client.query(message())
         else:
             await self.client.query(text)
+        tool_names = {}
         async for m in self.client.receive_response():
             if isinstance(m, StreamEvent):
                 ev = m.event or {}
@@ -66,13 +67,15 @@ class ClaudeAgentSDKRuntime:
             elif isinstance(m, AssistantMessage):
                 for block in m.content:
                     if isinstance(block, ToolUseBlock):
-                        yield Event("tool_use", name=block.name.replace(f"mcp__{SERVER}__", ""), payload=dict(block.input or {}))
+                        name = block.name.removeprefix(f"mcp__{SERVER}__")
+                        tool_names[block.id] = name
+                        yield Event("tool_use", name=name, payload=dict(block.input or {}))
                     elif isinstance(block, TextBlock) and block.text:
                         yield Event("assistant_text", text=block.text)
             elif isinstance(m, UserMessage) and isinstance(m.content, list):
                 for block in m.content:
                     if isinstance(block, ToolResultBlock):
-                        yield Event("tool_result", name=block.tool_use_id,
+                        yield Event("tool_result", name=tool_names.pop(block.tool_use_id, block.tool_use_id),
                                     payload={"content": _plain(block.content), "is_error": bool(block.is_error)})
             elif isinstance(m, ResultMessage):
                 self.session_id = m.session_id

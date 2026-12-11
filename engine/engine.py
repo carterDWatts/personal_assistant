@@ -87,7 +87,7 @@ class Session:
         if mode == "morning" and begin_morning:
             await self.send("Begin the morning session.", role="system")
 
-    async def send(self, text, role="user", *, extra_context="", images=None, notification=None):
+    async def send(self, text, role="user", *, extra_context="", images=None, notification=None, speech=False):
         # Refresh on every turn, including resumed sessions. Model context is a cache.
         self.pause_anchor = None
         started = time.monotonic()
@@ -144,7 +144,8 @@ class Session:
         self.browser_turn = (mid, text, notification) if role == "user" else None
         try:
             answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id, mid,
-                       f"{opening}\n\n{extra_context}\n\n" + ("The user says:" if role=="user" else "System event (not a user message):") + f"\n{text}", images=image_content)
+                       f"{opening}\n\n{extra_context}\n\n" + ("The user says:" if role=="user" else "System event (not a user message):") + f"\n{text}", images=image_content,
+                       written_request=role == "user" and not speech)
             if self.driving_morning and answer_id and not self.read_only and not asks_for_time(text):
                 state = progress(self.map, self.routine_id)
                 if state['state'] != 'complete':
@@ -219,7 +220,7 @@ async def run(mode, map_, runtime, io, device):
         await session.close()
 
 
-async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=None):
+async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=None, *, written_request=False):
     tools.message_id = message_id
     completed, pending = [], ""
     shown_images, email_drafts = [], []
@@ -229,7 +230,10 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
     started = time.monotonic()
     first_text = True
     try:
-        events=runtime.send(text, images=images) if images else runtime.send(text)
+        options = {"images": images} if images else {}
+        if written_request and runtime.name == "codex":
+            options["effort"] = config.WRITTEN_EFFORT
+        events = runtime.send(text, **options)
         async for ev in events:
             if first_text and ev.kind in ("text", "assistant_text") and ev.text:
                 first_text = False

@@ -6,6 +6,26 @@ from tst.helpers import FakeRuntime, FakeTerminal, MapTest, call, say
 
 
 class engine_test(MapTest):
+    def test_only_written_user_turns_override_astra_effort(self):
+        efforts = []
+        class Runtime(FakeRuntime):
+            name = "codex"
+            async def send(self, text, *, effort=None):
+                efforts.append(effort)
+                yield say("OK")
+
+        async def chat():
+            session = engine.Session(self.map, Runtime([]), FakeTerminal([]), "test", auto_memory=False)
+            await session.open()
+            try:
+                await session.send("Check the booking")
+                await session.send("Hello", speech=True)
+                await session.send("Check in", role="system")
+            finally:
+                await session.close()
+        self.run_async(chat())
+        self.assertEqual(efforts, [config.WRITTEN_EFFORT, None, None])
+
     def test_talk_queues_memory_without_write_tools(self):
         self.map.execute("insert into memory.attributes (name, value_type, cardinality, created_by) values ('parked_at', 'text', 'single', 'test')")
         rt = FakeRuntime([

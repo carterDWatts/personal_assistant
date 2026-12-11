@@ -1,7 +1,7 @@
 """Apple Maps and location queries on the device making the request."""
 import asyncio
 import time
-from engine.tools import ToolError, ToolSpec, _obj
+from engine.tools import DeviceUnavailable, ToolError, ToolSpec, _obj
 
 
 def specs(command=None):
@@ -46,13 +46,13 @@ async def phone_command(host, args):
         while time.monotonic() < deadline:
             row = await host.call(host.relay.map.row, 'select result,claimed_at from assistant.device_commands where id=%s', (command,))
             if row is None or (row['claimed_at'] is None and time.monotonic()-started>claim_timeout):
-                raise ToolError('Open the updated Bunny Man app on this phone, then try again. It has not accepted the device request.')
+                raise DeviceUnavailable('Open the updated Bunny Man app on this phone, then try again. It has not accepted the device request.')
             result = row['result']
             if result is not None:
                 if result.get('error'):
                     raise ToolError(result['error'])
                 return result
             await asyncio.sleep(.8 if args.get("action") == "browser" else .2)
-        raise ToolError('The phone did not return a result. Check the website or app before retrying any change.')
+        raise DeviceUnavailable('The phone did not return a result. Check the website or app before retrying any change.')
     finally:
         await host.call(host.relay.map.execute, 'update assistant.device_commands set expires_at=least(expires_at,clock_timestamp()) where id=%s', (command,))

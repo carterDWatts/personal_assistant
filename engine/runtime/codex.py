@@ -162,18 +162,18 @@ class CodexRuntime:
         self.metrics=Metrics(**previous.as_dict())
         await self.open(system_prompt,tools)
 
-    async def send(self, text, images=None):
+    async def send(self, text, images=None, *, effort=None):
         if self.state:
             require_space(self.state)
         try:
-            async for event in self._send(text,images):yield event
+            async for event in self._send(text, images, effort): yield event
         finally:
             # An interrupted/failed generator may never consume turn/completed.
             self.turn_id=None
             self.interrupt_requested=False
 
-    async def _send(self, text, images=None):
-        params = {"threadId": self.session_id, "input": [{"type": "text", "text": text}]+[{"type":"image","url":"data:"+image["mime"]+";base64,"+image["data"]} for image in (images or [])], "environments": [], "effort": self.effort}
+    async def _send(self, text, images=None, effort=None):
+        params = {"threadId": self.session_id, "input": [{"type": "text", "text": text}]+[{"type":"image","url":"data:"+image["mime"]+";base64,"+image["data"]} for image in (images or [])], "environments": [], "effort": effort or self.effort}
         if self.model: params["model"] = self.model
         result = await self.request("turn/start", params)
         self.turn_id = result["turn"]["id"]

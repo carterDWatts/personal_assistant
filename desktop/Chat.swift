@@ -463,7 +463,7 @@ final class Chat: ObservableObject {
                 guard connected, generation == imageGeneration else { throw ImageError.invalid }
                 let content = text.isEmpty ? "Please look at these images." : text
                 pendingSubmission = content
-                guard write(["type": "send", "text": content, "images": ids]) else { return }
+                guard write(["type": "send", "text": content, "images": ids, "speech": voice]) else { return }
                 draft = ""
                 messages.append(ChatMessage(role: "user", text: content, images: ids))
             } catch { if generation == imageGeneration { imageError = error.localizedDescription; busy = false } }
@@ -474,7 +474,7 @@ final class Chat: ObservableObject {
         morningPause.cancel()
         liveVoice.silencePlayback()
         speechBuffer = ""
-        var command: [String: Any] = ["type": "send", "text": text]
+        var command: [String: Any] = ["type": "send", "text": text, "speech": voice]
         if let reference = notificationReference { command["notification"] = reference }
         if let context = meetings.context { command["meeting_context"] = context }
         pendingSubmission = text

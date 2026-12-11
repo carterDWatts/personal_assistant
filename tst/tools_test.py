@@ -61,6 +61,21 @@ class tools_test(MapTest):
         sources = self.map.value("select count(*) from memory.assertion_sources where assertion_id = %s", (a1["id"],))
         self.assertEqual(sources, 2)
 
+    def test_tool_history_is_bounded_to_the_requested_turn(self):
+        from engine.conversation import Conversation
+        conversation = Conversation(self.map, 'mac', 'fake')
+        segment = conversation.open_segment('talk')
+        first = conversation.record(segment, 'user', 'Check my booking')
+        conversation.record(segment, 'tool', None, {'call':'website_browser','input':{'operation':'open','task':'private details'}})
+        conversation.record(segment, 'tool', None, {'result_for':'website_browser','is_error':True,'content':'private details'})
+        conversation.record(segment, 'assistant', 'I could not reach the site.')
+        conversation.record(segment, 'user', 'Try again')
+        conversation.record(segment, 'tool', None, {'call':'google_mail_search'})
+        results = self.call('conversation_history', attempts_for=first)
+        self.assertEqual([r['status'] for r in results], ['called','failed'])
+        self.assertEqual(results[0]['operation'], 'open')
+        self.assertNotIn('private details', str(results))
+
     def test_errors_come_back_as_text(self):
         result = self.call("fact_assert", entity_id="00000000-0000-0000-0000-000000000000", attribute="nope", value="x")
         self.assertIn("no changes were saved", result["error"])

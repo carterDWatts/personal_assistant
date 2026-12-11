@@ -1,3 +1,5 @@
+import json
+import os
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -74,3 +76,53 @@ class BrowserTools(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ToolError):
             await browser.fn({'operation':'act','steps':[{'control':1}]})
         command.assert_not_called()
+
+    async def test_browser_failure_distinguishes_open_from_uncertain_write(self):
+        from engine.tools import run
+        device = AsyncMock(side_effect=ToolError('This browser request is no longer active.'))
+        browser, = specs(device)
+        with patch('engine.integrations.web.destination'):
+            text, failed = await run(browser, {'operation':'open','url':'https://example.com','task':'Check the account'})
+        self.assertTrue(failed)
+        self.assertFalse(json.loads(text)['page_observed'])
+        text, failed = await run(browser, {'operation':'act','snapshot':'s','steps':[{'control':2}]})
+        self.assertTrue(failed)
+        self.assertEqual(json.loads(text)['outcome'], 'unverified')
+        device.side_effect = ToolError('The action was not approved or control changed.')
+        text, failed = await run(browser, {'operation':'act','snapshot':'s','steps':[{'control':2}]})
+        self.assertTrue(failed)
+        self.assertEqual(text,str(device.side_effect))
+
+    @unittest.skipUnless(os.environ.get('ASSISTANT_LIVE_RECOVERY_TEST')=='1', 'Opt-in subscription test')
+    async def test_model_finds_an_independent_source_after_device_failure(self):
+        from dataclasses import replace
+        from engine import config
+        from engine.integrations import read_specs
+        from engine.runtime.codex import CodexRuntime
+
+        browser, = specs(AsyncMock(side_effect=ToolError('This browser request is no longer active.')))
+        catalog = {spec.name:spec for spec in read_specs()}
+        search = AsyncMock(return_value=[{'id':'a123','subject':'Updated pickup time for order BX82'}])
+        async def read(args):
+            if args['message_id'] != 'a123':
+                raise ToolError('Unknown message')
+            return {'subject':'Updated pickup time for order BX82','body':'We moved pickup to 4:35 PM today. This replaces the original time.'}
+        tools = [browser, replace(catalog['google_mail_search'], fn=search), replace(catalog['google_mail_read'], fn=read)]
+        runtime = CodexRuntime(persistent=False)
+        try:
+            await runtime.open(config.prompt('persona'), tools)
+            calls, replies = [], []
+            with patch('engine.integrations.web.destination'):
+                async for event in runtime.send('Start with my order page at https://example.com/orders. '
+                        'What time should I leave to arrive at the revised pickup time for order BX82? It takes me 25 minutes to drive there.',
+                        effort=config.WRITTEN_EFFORT):
+                    if event.kind == 'tool_use':
+                        calls.append(event.name)
+                    if event.kind == 'assistant_text':
+                        replies.append(event.text)
+            self.assertIn('website_browser', calls)
+            self.assertEqual(calls.count('website_browser'), 1, calls)
+            self.assertIn('google_mail_read', calls)
+            self.assertRegex(' '.join(replies), r'(?:4|16):10')
+        finally:
+            await runtime.close()

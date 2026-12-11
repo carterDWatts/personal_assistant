@@ -1,9 +1,10 @@
 """Drive the requesting device's browser. Consent and DOM access live on the device."""
+import json
 import re
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from engine.tools import ToolError, ToolSpec, _obj
+from engine.tools import DeviceUnavailable, ToolError, ToolSpec, _obj
 
 
 def bind_request(args, turn, map_):
@@ -102,6 +103,29 @@ def change_scope(request, url):
     return ''
 
 
+def recovery(operation, error):
+    reason = str(error) or 'The device did not return a result.'
+    unavailable = isinstance(error, (DeviceUnavailable, TimeoutError)) or reason in {
+        'This browser request is no longer active.',
+        'Bring Bunny Man to the foreground on your iPhone to continue the website task.',
+        'The iPhone couldn’t verify its browser connection with the host. Check the connection and retry.',
+    }
+    if unavailable and operation == 'open':
+        return {
+            'operation': operation, 'error': reason, 'page_observed': False,
+            'next_step': 'The device did not return a page. Changing the URL does not restore the device. '
+                         'Use relevant connected records or official public documentation to establish what you can '
+                         'and look for another authorized way to finish. Report which part still needs the device.',
+        }
+    if operation == 'act' and (unavailable or reason.startswith(('The page stopped responding', 'The page changed. Inspect'))):
+        return {
+            'operation': operation, 'error': reason, 'outcome': 'unverified',
+            'next_step': 'Check the resulting account state or a provider receipt before taking any further action. '
+                         'A missing response does not establish whether the change took effect.',
+        }
+    return None
+
+
 def specs(command):
     if command is None:
         return []
@@ -129,7 +153,13 @@ def specs(command):
             raise ToolError('Read the page first and use its latest snapshot.')
         if (op == 'act' and not args.get('steps')) or (op == 'follow' and not args.get('control')):
             raise ToolError('Supply the visible controls for this action.')
-        return await command({**args, 'action': 'browser', 'session': session})
+        try:
+            return await command({**args, 'action': 'browser', 'session': session})
+        except (ToolError, TimeoutError) as error:
+            guidance = recovery(op, error)
+            if guidance is None:
+                raise
+            raise ToolError(json.dumps(guidance, ensure_ascii=False)) from None
 
     return [ToolSpec('website_browser',
         'Use a real interactive browser on the iPhone or Mac for websites, including signed-in sites without a connector. '

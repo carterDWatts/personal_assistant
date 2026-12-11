@@ -69,6 +69,20 @@ class codex_test(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(written[0]['result']['success'])
         self.assertEqual(written[0]['id'],20)
 
+    async def test_written_effort_is_scoped_to_one_turn(self):
+        runtime = CodexRuntime(effort="low")
+        runtime.session_id = "thread"
+        efforts = []
+        async def request(method, params):
+            efforts.append(params["effort"])
+            return {"turn":{"id":"turn"}}
+        runtime.request = request
+        for options in ({"effort":"high"}, {}):
+            await runtime.events.put({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}})
+            async for _ in runtime.send("Hello", **options):
+                pass
+        self.assertEqual(efforts, ["high","low"])
+
     async def test_bad_arguments_do_not_execute_tool(self):
         runtime = CodexRuntime(); runtime.session_id = 'thread'
         called=[];written=[]
