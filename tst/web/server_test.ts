@@ -1,5 +1,6 @@
 import {deepStrictEqual as assertEquals, match as assertMatch} from "node:assert/strict";
 Deno.env.set("WEB_ORIGIN", "https://bunny.example");
+Deno.env.set("WEB_ALIAS_ORIGIN", "https://chat.example");
 const {serve} = await import("../../web/server.ts");
 
 Deno.test("Google sign-in binds the code to this browser and keeps tokens out of chat responses", async () => {
@@ -49,5 +50,20 @@ Deno.test("Google sign-in binds the code to this browser and keeps tokens out of
     assertEquals(await data.json(), {history:[]});
     assertEquals(calls, 1);
     assertMatch(data.headers.getSetCookie()[0], /next-access.*HttpOnly/);
+  } finally { globalThis.fetch = actualFetch; }
+});
+
+Deno.test("the alternate site returns to its own callback and only accepts its own origin", async () => {
+  const actualFetch = globalThis.fetch;
+  globalThis.fetch = (resource) => {
+    assertEquals(new URL(String(resource)).searchParams.get("redirect_to"), "https://chat.example/callback");
+    return Promise.resolve(Response.redirect("https://accounts.google.com/example"));
+  };
+  try {
+    assertEquals((await serve(new Request("http://chat.example/login"))).status, 303);
+    assertEquals((await serve(new Request("http://other.example/login"))).status, 404);
+    const post = (origin: string) => serve(new Request("http://chat.example/api", {method: "POST", headers: {origin}}));
+    assertEquals((await post("https://bunny.example")).status, 403);
+    assertEquals((await post("https://chat.example")).status, 401);
   } finally { globalThis.fetch = actualFetch; }
 });

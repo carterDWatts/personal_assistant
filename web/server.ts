@@ -1,5 +1,11 @@
 // Browser sessions use the same owner and device checks as the native clients.
-const origin = new URL(Deno.env.get("WEB_ORIGIN")!).origin;
+const sites = new Map<string, string>();
+for (const entry of [Deno.env.get("WEB_ORIGIN"), Deno.env.get("WEB_ALIAS_ORIGIN")]) {
+  if (!entry) continue;
+  const site = new URL(entry);
+  if (site.protocol !== "https:") throw new Error("Web sign-in requires HTTPS.");
+  sites.set(site.host, site.origin);
+}
 const auth = "http://auth:9999";
 const relay = "http://functions:8000/functions/v1/assistant";
 const assets: Record<string, [string, string]> = {
@@ -32,7 +38,9 @@ function post(url: string, body: unknown, token?: string) {
 }
 
 export async function serve(req: Request): Promise<Response> {
-  const {pathname, searchParams} = new URL(req.url);
+  const {host, pathname, searchParams} = new URL(req.url);
+  const origin = sites.get(host);
+  if (!origin) return problem("unknown_host", 404);
   const cookies = new Map((req.headers.get("cookie") ?? "").split(/;\s*/).map(pair => {
     const i = pair.indexOf("=");
     return [pair.slice(0, i), pair.slice(i + 1)];
