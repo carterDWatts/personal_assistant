@@ -11,6 +11,8 @@ const relay = "http://functions:8000/functions/v1/assistant";
 const assets: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/markdown.js": ["markdown.js", "text/javascript; charset=utf-8"],
+  "/vendor/markdown-it/markdown-it.esm.min.mjs": ["vendor/markdown-it/markdown-it.esm.min.mjs", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css"],
   "/bunny.png": ["../assets/bunny.png", "image/png"],
   "/flowers.png": ["../assets/flowers.png", "image/png"],

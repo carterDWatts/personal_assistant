@@ -1,3 +1,5 @@
+import { formatReply } from "./markdown.js";
+
 const $ = (id) => document.getElementById(id);
 const welcome = $("welcome"), chat = $("chat"), messages = $("messages"), scroller = $("scroller");
 const field = $("text"), send = $("send"), stop = $("stop"), feedback = $("feedback");
@@ -43,7 +45,7 @@ function controls() {
 function status(text) { feedback.textContent = text; }
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 96; }
 function bottom() { scroller.scrollTop = scroller.scrollHeight; }
-// Build links from text nodes so chat content can never supply page markup.
+// Preserve the user's original text while making URLs clickable.
 function linkedText(text) {
   const content = document.createDocumentFragment();
   const links = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+)/gi;
@@ -65,13 +67,16 @@ function message(role, text) {
   const row = document.createElement("div");
   row.className = "message " + role;
   row.setAttribute("aria-label", role === "user" ? "You" : "Bunny Man");
+  const body = document.createElement("div");
   if (role === "assistant") {
     const img = document.createElement("img");
     img.className = "mark"; img.alt = ""; img.src = "/bunny.png";
     row.append(img);
+    body.className = "reply-body";
+    body.innerHTML = formatReply(text);
+  } else {
+    body.append(linkedText(text));
   }
-  const body = document.createElement("span");
-  body.append(linkedText(text));
   row.append(body);
   messages.append(row);
   return body;
@@ -119,6 +124,8 @@ async function poll() {
       const page = await api("events", {after:cursor});
       if (version !== revision) return;
       let endNotice = "";
+      const follow = nearBottom();
+      const changed = new Set();
       for (const e of page.events ?? []) {
         if (e.cursor <= cursor) continue;
         cursor = e.cursor;
@@ -126,18 +133,19 @@ async function poll() {
         if (p.type === "start") {
           active = e.turn_id; bubble = null; status("Bunny Man is thinking…"); controls();
         } else if (p.type === "delta" || p.type === "replace") {
-          const follow = nearBottom();
-          bubble ??= message("assistant", "");
-          if (p.type === "delta") bubble.append(document.createTextNode(p.text ?? ""));
-          else bubble.textContent = p.text ?? "";
+          bubble ??= { body: message("assistant", ""), text: "" };
+          const text = p.text ?? "";
+          bubble.text = p.type === "delta" ? bubble.text + text : text;
+          changed.add(bubble);
           status("");
-          if (follow) bottom();
         } else if (p.type === "end" || p.type === "history" || p.type === "inbox_opened" || p.type === "work_update") {
           refresh = true;
           if (p.type === "end" && p.status === "failed") endNotice = "Bunny Man couldn’t finish this reply. You can try again.";
           if (p.type === "end" && p.status === "cancelled") endNotice = "Reply stopped.";
         }
       }
+      for (const reply of changed) reply.body.innerHTML = formatReply(reply.text);
+      if (changed.size && follow) bottom();
       if (refresh) await sync();
       if (endNotice) status(endNotice);
       if (page.has_more) delay = 0;

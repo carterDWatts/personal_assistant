@@ -19,7 +19,7 @@ button, .login {cursor:pointer}
 .garden-bunny {width:28%; top:36%; left:36%; transform:rotate(-4deg)}
 .entry {width:min(100% - 48px,385px); margin:auto}
 .entry .mark {margin-bottom:20px}
-h1 {font-size:clamp(40px,4.8vw,72px); letter-spacing:-.065em; line-height:1.04; margin:0 0 17px; font-weight:650}
+.entry h1 {font-size:clamp(40px,4.8vw,72px); letter-spacing:-.065em; line-height:1.04; margin:0 0 17px; font-weight:650}
 .entry p {font-size:18px; color:var(--dim); line-height:1.5; margin:0 0 34px; text-wrap:balance}
 .login {text-decoration:none; display:flex; align-items:center; justify-content:space-between; border-radius:14px; padding:16px 19px; background:var(--action); color:var(--on-action); font-weight:570}
 .entry .notice {font-size:14px; margin:16px 0 0}
@@ -36,6 +36,29 @@ header {min-height:65px; padding:10px clamp(16px,4vw,52px); display:flex; align-
 .message.assistant {display:grid; grid-template-columns:26px minmax(0,1fr); gap:11px; padding-right:10px}
 .message a {color:inherit; text-underline-offset:3px}
 .message .mark {width:25px; height:25px}
+.reply-body {min-width:0; white-space:normal}
+.reply-body > * {margin:0}
+.reply-body > * + * {margin-top:.8em}
+.reply-body :is(h1,h2,h3,h4,h5,h6) {line-height:1.25; letter-spacing:-.025em; font-weight:650}
+.reply-body h1 {font-size:1.45em}
+.reply-body h2 {font-size:1.25em}
+.reply-body :is(h3,h4,h5,h6) {font-size:1.08em}
+.reply-body :is(ul,ol) {padding-inline-start:1.6em}
+.reply-body li + li {margin-top:.2em}
+.reply-body li > p {margin:.3em 0}
+.reply-body blockquote {margin-inline:0; padding-inline-start:.85em; border-inline-start:3px solid var(--line)}
+.reply-body blockquote > :first-child {margin-top:0}
+.reply-body blockquote > :last-child {margin-bottom:0}
+.reply-body code {font: .9em ui-monospace,Menlo,Consolas,monospace; background:var(--soft); padding:.12em .28em; border-radius:4px}
+.reply-body pre {overflow-x:auto; padding:.85em 1em; border-radius:10px; background:var(--soft); white-space:pre; overflow-wrap:normal}
+.reply-body pre code {background:none; padding:0; line-height:1.5}
+.reply-body hr {border:0; border-top:1px solid var(--line)}
+.table-scroll {overflow-x:auto}
+.reply-body table {border-collapse:collapse; font-size:.95em}
+.reply-body :is(th,td) {padding:.4em .75em; border:1px solid var(--line); text-align:start; overflow-wrap:normal}
+.reply-body th {background:var(--soft)}
+.reply-body .align-right {text-align:right}
+.reply-body .align-center {text-align:center}
 .empty {align-self:center; margin-top:18vh; font-size:23px; letter-spacing:-.04em}
 footer {padding-block:8px max(16px, env(safe-area-inset-bottom)); background:var(--paper)}
 #feedback {font-size:13px; color:var(--dim); min-height:22px; line-height:1.45; padding:0 10px}
