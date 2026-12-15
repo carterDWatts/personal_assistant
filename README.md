@@ -4,7 +4,7 @@
 
 # Bunny Man
 
-I’m building Bunny Man to feel like one continuous assistant. I can talk to it on my phone, come back on my Mac, and pick up where we left off. It should carry our conversation, what it knows about me, and what we’re working on forward—even when I close the app, restart a session, or switch between Claude and ChatGPT.
+I’m building Bunny Man to feel like one continuous assistant. I can talk to it on my phone, open the chat on my Mac or in a browser, and pick up where we left off. It should carry our conversation, what it knows about me, and what we’re working on forward—even when I close the app, restart a session, or switch between Claude and ChatGPT.
 
 That continuity is the point of the architecture. The shared memory, conversation history, learned preferences, and ongoing work belong to Bunny Man. Each model instance picks up from that shared state, so using a new instance can still feel like talking to the same assistant.
 

@@ -1,0 +1,23 @@
+services:
+  web:
+    image: denoland/deno:2.5.6@sha256:3ea71953ff50e3ff15c377ead1a8521f624e2f43d27713675a8bed7b33f166aa
+    restart: unless-stopped
+    depends_on: [auth, functions]
+    user: deno
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      WEB_ORIGIN: https://${BUNNY_WEB_HOST:-bunnyman.carterwatts.xyz}
+      DENO_DIR: /tmp/deno
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - ../../web:/app/web:ro
+      - ../../ios/Assistant/Assets.xcassets/Mark.imageset/mark@3x.png:/app/assets/bunny.png:ro
+      - ../../desktop/Assets/FlowerBed.png:/app/assets/flowers.png:ro
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    command: [run, --no-prompt, --allow-env=WEB_ORIGIN, "--allow-read=/app/web,/app/assets", "--allow-net=0.0.0.0:8080,auth:9999,functions:8000", /app/web/server.ts]
+    logging:
+      options: {max-size: "5m", max-file: "2"}

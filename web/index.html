@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Bunny Man</title>
+  <link rel="icon" href="/bunny.png">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main id="welcome" aria-labelledby="title">
+    <aside class="garden" aria-hidden="true">
+      <div class="picture"><img class="garden-bunny" src="/bunny.png" alt=""><img class="flowers" src="/flowers.png" alt=""></div>
+    </aside>
+    <div class="entry">
+      <img class="mark" src="/bunny.png" width="52" height="52" alt="">
+      <h1 id="title">Bunny Man</h1>
+      <p>Pick up our conversation right where we left off.</p>
+      <a class="login" href="/login">Continue with Google <span aria-hidden="true">↗</span></a>
+      <p class="notice" id="auth-status" role="status"></p>
+    </div>
+  </main>
+  <main id="chat" hidden aria-label="Conversation">
+    <header><div class="identity"><img class="mark" src="/bunny.png" width="32" height="32" alt=""><strong>Bunny Man</strong></div><button id="logout" class="quiet">Sign out</button></header>
+    <div id="scroller"><div id="messages" role="log" aria-label="Chat messages" aria-live="off"></div></div>
+    <footer>
+      <div id="feedback" role="status"></div>
+      <form id="composer">
+        <label for="text" class="sr">Message Bunny Man</label>
+        <textarea id="text" rows="1" maxlength="32000" placeholder="Message Bunny Man…" required></textarea>
+        <button id="send" aria-label="Send message" title="Send message" disabled><span aria-hidden="true">↑</span></button>
+        <button type="button" id="stop" hidden aria-label="Stop reply" title="Stop reply"><span aria-hidden="true">■</span></button>
+      </form>
+    </footer>
+  </main>
+  <noscript>Turn on JavaScript to sign in and chat.</noscript>
+</body>
+</html>

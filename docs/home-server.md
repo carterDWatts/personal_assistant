@@ -144,3 +144,16 @@ sudo systemctl start personal-assistant-backup.service
 
 The timer runs at 5 AM Pacific and catches up after downtime. A second copy on
 another machine is still needed to survive loss of the home server's disk.
+
+## Browser chat
+
+The browser client at [bunnyman.carterwatts.xyz](https://bunnyman.carterwatts.xyz/) uses the same Google account, conversation and memory as the native apps. It streams text replies and can stop a running turn. The web process exchanges a PKCE code with the existing Auth service and keeps session tokens in secure, HTTP-only cookies.
+
+For another installation, set `BUNNY_WEB_HOST` in `deploy/home/.env` and append `https://<that-host>/callback` to `AUTH_REDIRECTS`. Include the native `personal-assistant://auth/callback` and any existing redirects. Google continues to return to the Auth callback on `PUBLIC_URL`.
+
+```sh
+cd deploy/home
+docker compose -f compose.yaml -f api.compose.yaml -f web.compose.yaml up -d --no-deps auth web
+```
+
+Route the web hostname through the existing HTTPS tunnel to `http://127.0.0.1:18081`. On the home server, the `sunday-web` tunnel serves this hostname. Its ingress rule belongs above the final 404 rule. The web container needs access only to Auth and the assistant gateway.
