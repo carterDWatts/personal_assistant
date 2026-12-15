@@ -64,8 +64,8 @@ struct MessageRow: View, Equatable {
                 if message.pending && message.text.isEmpty {
                     ThinkingDots(color: palette.accent)
                 } else {
-                    Text(inlineMarkdown(message.text))
-                        .font(.body).lineSpacing(5).foregroundStyle(palette.ink)
+                    AssistantReply(text: message.text, palette: palette)
+                        .foregroundStyle(palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contextMenu {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }

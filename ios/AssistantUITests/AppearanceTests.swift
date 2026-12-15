@@ -2,6 +2,36 @@ import XCTest
 import UIKit
 
 final class AppearanceTests: XCTestCase {
+    func testWideReplyTableScrollsIndependentlyOfChat() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample"]
+        app.launchEnvironment["SAMPLE_REPLY"] = """
+        Here are your options.
+
+        | Route | Departure | Travel time | Arrival station | Fare |
+        | --- | --- | ---: | --- | ---: |
+        | Express | 9:20 AM | 35 min | Central Station, on the lower level next to the bus terminal | $12 |
+        | Local | 9:05 AM | 55 min | Market Street | $8 |
+
+        The express is faster.
+        """
+        app.launch()
+        let route = app.staticTexts["Route"]
+        XCTAssertTrue(route.waitForExistence(timeout: 8))
+        let express = app.staticTexts["Express"]
+        XCTAssertEqual(route.frame.minX, express.frame.minX, accuracy: 1)
+        XCTAssertGreaterThan(express.frame.minY, route.frame.maxY)
+        let paragraph = app.staticTexts["The express is faster."]
+        let original = paragraph.frame
+        let table = app.scrollViews["Reply table"]
+        table.swipeLeft()
+        XCTAssertTrue(app.staticTexts["$12"].isHittable)
+        let station = app.staticTexts["Central Station, on the lower level next to the bus terminal"]
+        XCTAssertGreaterThan(station.frame.height, express.frame.height)
+        XCTAssertLessThan(station.frame.maxY, app.staticTexts["Market Street"].frame.minY)
+        XCTAssertEqual(original.minX, paragraph.frame.minX, accuracy: 1)
+    }
+
     func testDarkChatPersistsAndSystemRestoresDeviceAppearance() throws {
         let device = XCUIDevice.shared
         let original = device.appearance

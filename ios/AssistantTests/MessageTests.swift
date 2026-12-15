@@ -2,6 +2,39 @@ import XCTest
 @testable import Assistant
 
 @MainActor final class MessageTests: XCTestCase {
+    func testTableInStreamAndHistoryPreservesInlineFormattingAndMissingCells() throws {
+        let prefix = "Options\n\nItem | Cost | Notes\n:--- | ---: | :---:\n"
+        let body = "**Train** | $20 | [Map](https://example.org)\nA\\|B | | Late\n"
+        var reply = ReplyState()
+        var messages: [ChatMessage] = []
+        reply.begin("trip", messages: &messages)
+        for part in [prefix, body, "\nTake the train."] {
+            XCTAssertTrue(reply.update(part, turn: "trip", replace: false, messages: &messages))
+        }
+        let live = try XCTUnwrap(messages.first)
+        let stored = try XCTUnwrap(ChatMessage.stored(["role": "assistant", "content": live.text]))
+        for message in [live, stored] {
+            let blocks = ReplyBlock.parse(message.text)
+            guard blocks.count == 3, case .prose("Options") = blocks[0],
+                  case .table(let table) = blocks[1], case .prose("Take the train.") = blocks[2]
+            else { return XCTFail("Expected a table between both paragraphs") }
+            XCTAssertEqual(table.rows.map { $0.map { String($0.characters) } }, [
+                ["Item", "Cost", "Notes"], ["Train", "$20", "Map"], ["A|B", "", "Late"]
+            ])
+            XCTAssertEqual(table.columns.map(\.alignment), [.left, .right, .center])
+            XCTAssertEqual(table.rows[1][0].inlinePresentationIntent, .stronglyEmphasized)
+            XCTAssertEqual(table.rows[1][2].link?.absoluteString, "https://example.org")
+        }
+    }
+
+    func testPartialTablesAndCodeSamplesStayInProse() {
+        for text in ["Name | Cost\n--- | ", "Run cat input | sort -u", "```md\n| A | B |\n|---|---|\n| x | y |\n```"] {
+            let blocks = ReplyBlock.parse(text)
+            guard blocks.count == 1, case .prose(let original) = blocks.first else { return XCTFail(text) }
+            XCTAssertEqual(original, text)
+        }
+    }
+
     func testServiceFailuresPreserveLogin() {
         for status in [402, 429, 500, 502, 503] {
             let error = AccountError(status: status, body: ["message": "Service unavailable"])

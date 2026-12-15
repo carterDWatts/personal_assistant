@@ -141,7 +141,7 @@ func isoDate(_ date: Date) -> String {
             history = [["role": "user", "content": "Car is in the garage on level two.", "created_at": isoDate(yesterday)],
                        ["role": "assistant", "content": "Got it, level two. I’ll remember that.", "created_at": isoDate(yesterday)],
                        ["role": "user", "content": "What should I get done before lunch?", "created_at": isoDate(Date())],
-                       ["role": "assistant", "content": Self.answers[0], "created_at": isoDate(Date())]]
+                       ["role": "assistant", "content": ProcessInfo.processInfo.environment["SAMPLE_REPLY"] ?? Self.answers[0], "created_at": isoDate(Date())]]
             if ProcessInfo.processInfo.arguments.contains("--scroll-stress") {
                 history = (0..<50).map { index in
                     ["role": index.isMultiple(of: 2) ? "user" : "assistant",

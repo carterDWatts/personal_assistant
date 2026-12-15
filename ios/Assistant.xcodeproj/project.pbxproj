@@ -34,6 +34,7 @@
 		5B1303CBAB19544949347641 /* PlanNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07B0AD294C8493E6E5B57EC /* PlanNotes.swift */; };
 		60215DCE405BFEBB86E2E4D9 /* input.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6F8C7E076DFC1900D744A38C /* input.wav */; };
 		60639BDB51F98EE3F1B12837 /* ChatScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715EF2BF4104BE364FA7E387 /* ChatScrollView.swift */; };
+		9BB0ADBC5DB899B97F2502B7 /* AssistantReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61FEF91A560A1DBA8DBC0EAA /* AssistantReply.swift */; };
 		63B70AB8344C1CEB6A0FEBD4 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CF368B5C1B83543A7E505E0 /* Views.swift */; };
 		63F449C6221731CC5B17E4BC /* voice-british.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 54BD312561001569101CE03D /* voice-british.m4a */; };
 		662D45019A7E7AB5B959E287 /* AlarmUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE9B7CCF1325F7B5BDF7691 /* AlarmUITests.swift */; };
@@ -173,6 +174,7 @@
 		1E1237AFDE9533E80C84393C /* BunnyWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BunnyWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1F1E5B86C6AB6771AE700088 /* Assistant.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Assistant.entitlements; sourceTree = "<group>"; };
 		261CD53008F6E08EC77ABB32 /* RelaySocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaySocket.swift; sourceTree = "<group>"; };
+		61FEF91A560A1DBA8DBC0EAA /* AssistantReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantReply.swift; sourceTree = "<group>"; };
 		2CF368B5C1B83543A7E505E0 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		39B5A4D22587D4770AB0B0C2 /* NetworkVoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkVoiceTests.swift; sourceTree = "<group>"; };
 		3C53B158CE7B3C0ED800D67C /* MeetingMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingMedia.swift; sourceTree = "<group>"; };
@@ -384,6 +386,7 @@
 				EAE1E5802A970225EF869C0B /* ReplyState.swift */,
 				8EF4E4DE9CC2F5DC4385BC65 /* Spotify.swift */,
 				19166F88EC58DDC6BF56BDD6 /* Transport.swift */,
+				61FEF91A560A1DBA8DBC0EAA /* AssistantReply.swift */,
 				2CF368B5C1B83543A7E505E0 /* Views.swift */,
 				0497070F1E94B926A14D5A01 /* Voice.swift */,
 				D31D894A05ED5DBF4515C037 /* VoicePreview.swift */,
@@ -747,6 +750,7 @@
 				48459D3A71D78D775DD0F949 /* Spotify.swift in Sources */,
 				A151CE5C07C3F6BF2A91069C /* SpotifyCommand.swift in Sources */,
 				20CB022D16C16345828B8930 /* Transport.swift in Sources */,
+				9BB0ADBC5DB899B97F2502B7 /* AssistantReply.swift in Sources */,
 				63B70AB8344C1CEB6A0FEBD4 /* Views.swift in Sources */,
 				AD4ABC8E4D917F041D63CC44 /* Voice.swift in Sources */,
 				E1BA9713FE2B53B037D885A2 /* VoicePreview.swift in Sources */,
