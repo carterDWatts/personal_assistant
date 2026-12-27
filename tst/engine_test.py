@@ -6,6 +6,48 @@ from tst.helpers import FakeRuntime, FakeTerminal, MapTest, call, say
 
 
 class engine_test(MapTest):
+    def test_voice_tool_gets_its_own_user_message_before_running(self):
+        async def chat():
+            async def check_source(rt):
+                await rt.tools["plans_list"].fn({})
+                mid = session.tools.message_id
+                self.assertIsNotNone(mid)
+                self.assertEqual(session.browser_turn, (mid, "What are my plans?", None))
+                self.assertEqual(self.map.value("select content from memory.messages where id=%s", (mid,)), "What are my plans?")
+                return say("Your day is open.")
+            runtime = FakeRuntime([[say("Hi.")], [check_source]])
+            session = engine.Session(self.map, runtime, FakeTerminal([]), "test", auto_memory=False)
+            await session.open()
+            try:
+                await session.send("Hey")
+                await session.send("What are my plans?", speech=True)
+                self.assertEqual(self.map.value("select count(*) from memory.memory_jobs"), 2)
+            finally:
+                await session.close()
+        self.run_async(chat())
+
+    def test_only_microphone_input_can_be_ignored_and_failures_keep_the_message(self):
+        from engine.voice.intent import BACKGROUND
+        async def fail(rt):
+            raise RuntimeError("Unavailable")
+        async def chat():
+            runtime = FakeRuntime([[say(BACKGROUND)], [say("Morning.")], [fail]])
+            io = FakeTerminal([])
+            session = engine.Session(self.map, runtime, io, "test", auto_memory=False)
+            await session.open()
+            try:
+                await session.send("Show me the literal marker")
+                await session.send("Begin", role="system", speech=True)
+                with self.assertRaisesRegex(RuntimeError, "Unavailable"):
+                    await session.send("Six miles", speech=True)
+                self.assertNotIn("Microphone transcript:", runtime.sent[0] + runtime.sent[1])
+                self.assertEqual(io.out, [BACKGROUND, "Morning."])
+                self.assertEqual(self.map.value("select count(*) from memory.memory_jobs"), 2)
+                self.assertEqual(self.map.value("select content from memory.messages order by id desc limit 1"), "Six miles")
+            finally:
+                await session.close()
+        self.run_async(chat())
+
     def test_astra_effort_follows_each_user_turn(self):
         efforts = []
         class Runtime(FakeRuntime):

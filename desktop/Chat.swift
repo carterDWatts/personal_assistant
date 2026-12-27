@@ -118,6 +118,7 @@ final class Chat: ObservableObject {
             messages.append(ChatMessage(role: "assistant", text: content, at: parseDate(row["created_at"]) ?? Date(), databaseID: id, reference: (row["payload"] as? [String: Any])?["reference"] as? [String: String], inboxSourceID: (row["payload"] as? [String: Any])?["inbox_source_id"] as? String, emailDrafts: (row["payload"] as? [String: Any])?["email_drafts"] as? [String] ?? []))
         }
     }
+    private var pendingVoiceRow: UUID?
     private var pendingSubmission: String? = UserDefaults.standard.string(forKey: "pendingSubmission") {
         didSet { UserDefaults.standard.set(pendingSubmission, forKey: "pendingSubmission") }
     }
@@ -319,7 +320,13 @@ final class Chat: ObservableObject {
         case "morning_pause":
             if let anchor = event["anchor"] as? String { offerMorningContinuation(anchor) }
         case "message_saved":
-            if pendingSubmission == text { pendingSubmission = nil }
+            if pendingSubmission == text { pendingSubmission = nil; pendingVoiceRow = nil }
+        case "voice_ignored":
+            if let pendingVoiceRow {
+                messages.removeAll { $0.id == pendingVoiceRow }
+                self.pendingVoiceRow = nil
+                pendingSubmission = nil
+            }
         case "client_response":
             if let id = event["request_id"] as? String, let pending = clientPending.removeValue(forKey: id) {
                 if let error = event["error"] as? String { pending.resume(throwing: NSError(domain: "Client", code: 1, userInfo: [NSLocalizedDescriptionKey: error])) }
@@ -390,7 +397,7 @@ final class Chat: ObservableObject {
             connectionDeadline?.cancel(); connectionDeadline = nil
             if !connected { sendNotice = nil }
             connected = true; busy = false; status = "Connected"
-            if let pending = voiceTurn.ready(), voice { submit(pending) }
+            if let pending = voiceTurn.ready(), voice { submit(pending, spoken: true) }
         case "start":
             morningPause.cancel()
             finishStreaming()
@@ -470,17 +477,19 @@ final class Chat: ObservableObject {
         }
     }
 
-    @discardableResult private func submit(_ text: String) -> Bool {
+    @discardableResult private func submit(_ text: String, spoken: Bool = false) -> Bool {
         morningPause.cancel()
         liveVoice.silencePlayback()
         speechBuffer = ""
-        var command: [String: Any] = ["type": "send", "text": text, "speech": voice]
+        var command: [String: Any] = ["type": "send", "text": text, "speech": spoken]
         if let reference = notificationReference { command["notification"] = reference }
         if let context = meetings.context { command["meeting_context"] = context }
         pendingSubmission = text
         guard write(command) else { return false }
         selectedInboxMessageID = nil
-        messages.append(ChatMessage(role: "user", text: text)); busy = true; status = "Thinking…"
+        let row = ChatMessage(role: "user", text: text)
+        pendingVoiceRow = spoken ? row.id : nil
+        messages.append(row); busy = true; status = "Thinking…"
         notificationReference = nil
         replyingTo = nil
         return true
@@ -520,7 +529,7 @@ final class Chat: ObservableObject {
             objectWillChange.send(); voiceTurn.queue(text); interruptForSpeech()
             if voiceTurn.interrupt(busy: busy) { write(["type": "stop"]) }
         }
-        else { submit(text) }
+        else { submit(text, spoken: true) }
     }
 
     func stop() {

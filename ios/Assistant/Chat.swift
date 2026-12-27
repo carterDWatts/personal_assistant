@@ -370,7 +370,14 @@ func plain(_ value: Any?) -> String {
         case "submitted":
             localMorningTurn = turn
             // Only turns this phone sent from voice mode are ever spoken aloud.
-            if event["speech"] as? Bool == true, let turn = event["turn_id"] as? String { spokenTurns.insert(turn) }
+            if event["speech"] as? Bool == true, let turn {
+                spokenTurns.insert(turn)
+                if let id = event["client_message_id"] as? String, let row = UUID(uuidString: id) {
+                    replyState.voiceInput = (turn, row)
+                }
+            }
+        case "voice_ignored":
+            replyState.ignoreVoice(turn, messages: &messages)
         case "speech":
             guard voice, !voiceTurn.interrupted, let turn = event["turn_id"] as? String, spokenTurns.contains(turn),
                   let link = event["url"] as? String, let url = URL(string: link) else { break }
@@ -465,9 +472,11 @@ func plain(_ value: Any?) -> String {
         spokenTurns.removeAll(); playedChunks.removeAll()
         if speak && voice { liveVoice.prepareReply() }
         selectedInboxMessageID = nil
-        if mode == "talk" { messages.append(ChatMessage(role: "user", text: text)) }; busy = true
+        let row = ChatMessage(role: "user", text: text)
+        if mode == "talk" { messages.append(row) }
+        busy = true
         transport.setMeetingContext(mode == "talk" ? meetings.context : nil)
-        transport.send(text, id: UUID(), speech: speak && voice && hostSpeaks, model: selectedModel.isEmpty ? nil : selectedModel, mode: mode, notification: notificationDiscussion.map { $0.filter { ["kind", "id", "message_id"].contains($0.key) } })
+        transport.send(text, id: row.id, speech: speak && voice && hostSpeaks, model: selectedModel.isEmpty ? nil : selectedModel, mode: mode, notification: notificationDiscussion.map { $0.filter { ["kind", "id", "message_id"].contains($0.key) } })
         clearNotificationDiscussion()
     }
 

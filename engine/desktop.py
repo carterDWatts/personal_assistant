@@ -43,6 +43,7 @@ class DesktopIO:
     def message_saved(self, text, message_id): emit("message_saved", text=text, message_id=message_id)
     def input_saved(self, images): emit("images_saved", images=images)
     def start_turn(self): emit("start")
+    def voice_ignored(self): emit("voice_ignored")
     def delta(self, text): emit("delta", text=text)
     def replace_text(self, text): emit("replace", text=text)
     def end_turn(self): emit("end")

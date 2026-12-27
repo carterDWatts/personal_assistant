@@ -187,7 +187,7 @@ func isoDate(_ date: Date) -> String {
             : isEmail ? "I’ve prepared the email for your review." : Self.answers[turn % Self.answers.count]
         turn += 1
         let turnID = id.uuidString.lowercased()
-        emit(["type": "submitted", "turn_id": turnID, "speech": speech])
+        emit(["type": "submitted", "turn_id": turnID, "speech": speech, "client_message_id": id.uuidString])
         reply = Task { [weak self] in
             guard let self else { return }
             emit(["type": "start", "turn_id": turnID])

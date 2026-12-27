@@ -12,6 +12,46 @@ from tst.helpers import MapTest, FakeRuntime, say
 
 
 class relay_test(MapTest):
+    def test_background_speech_never_reaches_chat_audio_or_memory(self):
+        from engine.voice.intent import BACKGROUND
+        async def check():
+            relay_map = Map(self.map.url)
+            relay = Relay(relay_map)
+            relay.acquire()
+            relay.capabilities({'speech': True})
+            runtime = FakeRuntime([
+                [say("What time?")],
+                [Event("text", text=piece) for piece in ("  [[", "background", "]]")] + [say(BACKGROUND)],
+                [Event("text", text="At "), Event("text", text="six."), say("At six.")],
+            ])
+            host = Host(relay, self.map, lambda:runtime)
+            audio = []
+            host.stream.audio = audio.append
+
+            async def speak(text):
+                self.client("submit", {"client_message_id":str(uuid.uuid4()), "speech":True, "text":text})
+                turn = relay.claim()
+                await host.process(turn)
+                return self.map.rows("select payload from assistant.events where turn_id=%s order by cursor", (turn["id"],))
+
+            try:
+                await speak("Can we meet?")
+                audio.clear()
+                events = await speak("You're listening to WXYZ. Back after these ads.")
+                self.assertIn("Microphone transcript:", runtime.sent[1])
+                self.assertEqual(audio, [])
+                self.assertEqual([e["payload"]["type"] for e in events], ["start", "voice_ignored", "timing", "end"])
+                self.assertEqual(events[-1]["payload"]["status"], "completed")
+                await speak("Six.")
+                self.assertEqual(audio, ["At ", "six."])
+                self.assertEqual([m["content"] for m in self.client("bootstrap")["history"]],
+                                 ["Can we meet?", "What time?", "Six.", "At six."])
+                self.assertEqual(self.map.value("select count(*) from memory.memory_jobs"), 2)
+            finally:
+                await host.close_session()
+                relay_map.close()
+        self.run_async(check())
+
     def setUp(self):
         super().setUp()
         self.map.execute('truncate assistant.owner,assistant.host cascade')

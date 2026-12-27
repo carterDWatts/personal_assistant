@@ -64,7 +64,7 @@ async def steer(tools, conversation, text):
     state = progress(tools.map, conversation)
     if command in {'stop the morning', 'end the morning', 'thats all for now', 'stop the review'}:
         tools.map.execute('update memory.routine_progress set ended_at=clock_timestamp() where conversation_id=%s',(conversation,))
-        return
+        return True
     navigation = command in {'move on', 'lets move on', 'please move on', 'next', 'next section', 'skip this section'}
     acknowledged = command in {'yes','yep','yeah','correct','right','ok','okay','ok cool','okay cool','sounds good'}
     last = tools.map.value("select content from memory.messages where conversation_id=%s and role='assistant' order by id desc limit 1",(conversation,)) or ''
@@ -75,6 +75,8 @@ async def steer(tools, conversation, text):
         current = state.get('current')
         if current:
             await spec(tools, conversation).fn({'completed_step': current})
+        return True
+    return False
 
 
 def spec(tools,conversation):

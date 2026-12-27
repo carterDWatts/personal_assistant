@@ -7,6 +7,7 @@ from engine.conversation import Conversation
 from engine.tools import Tools, ToolError, READ_TOOLS
 from engine.runtime import Metrics
 from engine import memory_worker
+from engine.voice.intent import VoiceInput, VOICE_PROMPT
 
 
 class Session:
@@ -27,6 +28,7 @@ class Session:
         self.spotify_control = spotify_control
         self.device_command = device_command
         self.browser_turn = None
+        self.voice_input = None
         self.sent_snapshot = None
         self.context_revision = 0
         self.prepared = context.PreparedContext(map_)
@@ -64,17 +66,19 @@ class Session:
         if self.morning:
             from engine.routine import spec
             specs.append(spec(self.tools,self.routine_id))
-        if self.before_tool or self.morning:
-            from dataclasses import replace
-            def guarded(spec):
-                async def call(args):
-                    if self.before_tool:
-                        await self.before_tool()
-                    if self.read_only and spec.name not in READ_TOOLS:
-                        raise ToolError("This is a quiet continuation. Use the available evidence and leave actions for the user.")
-                    return await spec.fn(args)
-                return replace(spec, fn=call)
-            specs = [guarded(spec) for spec in specs]
+
+        from dataclasses import replace
+        def guarded(spec):
+            async def call(args):
+                if self.before_tool:
+                    await self.before_tool()
+                if self.voice_input:
+                    self.voice_input.accept()
+                if self.read_only and spec.name not in READ_TOOLS:
+                    raise ToolError("This is a quiet continuation. Use the available evidence and leave actions for the user.")
+                return await spec.fn(args)
+            return replace(spec, fn=call)
+        specs = [guarded(spec) for spec in specs]
         self.system_prompt,self.runtime_specs=system,specs
         self.reference_tools = {spec.name for spec in specs if spec.reference_only}
         await self.runtime.open(system, specs, resume=resume)
@@ -104,13 +108,15 @@ class Session:
         opening = context.update(self.sent_snapshot, sections)
         from engine.retrieval import block
         opening += "\n\n" + block(self.map, text)
+        screen_voice = speech and role == "user" and not images and not notification
         if self.morning:
             from engine.routine import asks_for_time, handoff, progress, steer
             from engine.db import dumps
             if role == 'user':
                 if self.before_tool:
                     await self.before_tool()
-                await steer(self.tools,self.routine_id,text)
+                if await steer(self.tools, self.routine_id, text):
+                    screen_voice = False
             if self.driving_morning and started - self.last_morning_activity > 1800:
                 self.driving_morning = False
             self.last_morning_activity = started
@@ -135,18 +141,30 @@ class Session:
             from engine.images import Images
             image_content=await asyncio.to_thread(Images(self.map).contents,image_ids)
             opening += '\nAttached image IDs: '+', '.join(image_ids)
-        mid = self.conv.record(self.segment_id, role, text, {"images":image_ids} if image_ids else None)
-        if role == 'user' and (saved := getattr(self.io, "message_saved", None)):
-            saved(text, mid)
+        def save_input():
+            mid = self.conv.record(self.segment_id, role, text, {"images":image_ids} if image_ids else None)
+            self.tools.message_id = mid
+            if role == "user":
+                self.browser_turn = (mid, text, notification)
+                if saved := getattr(self.io, "message_saved", None):
+                    saved(text, mid)
+
+        self.tools.message_id = None
+        label = "The user says:" if role == "user" else "System event (not a user message):"
+        if screen_voice:
+            self.voice_input = VoiceInput(save_input)
+            label = VOICE_PROMPT
+        else:
+            save_input()
         if image_ids and (saved := getattr(self.io, "input_saved", None)):
             saved(image_ids)
         if timing := getattr(self.io, "timing", None):
             timing("context_seconds", time.monotonic() - started)
-        self.browser_turn = (mid, text, notification) if role == "user" else None
         try:
-            answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id, mid,
-                       f"{opening}\n\n{extra_context}\n\n" + ("The user says:" if role=="user" else "System event (not a user message):") + f"\n{text}", images=image_content,
-                       user_request=role == "user", speech=speech, reference_tools=self.reference_tools)
+            answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id,
+                       f"{opening}\n\n{extra_context}\n\n{label}\n{text}", images=image_content,
+                       user_request=role == "user", speech=speech, reference_tools=self.reference_tools,
+                       voice_input=self.voice_input)
             if self.driving_morning and answer_id and not self.read_only and not asks_for_time(text):
                 state = progress(self.map, self.routine_id)
                 if state['state'] != 'complete':
@@ -161,6 +179,7 @@ class Session:
             self.ended_by = "error"
             raise
         finally:
+            self.voice_input = None
             self.browser_turn = None
             if self.auto_memory:
                 memory_worker.kick(self.runtime.name)
@@ -221,9 +240,8 @@ async def run(mode, map_, runtime, io, device):
         await session.close()
 
 
-async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=None, *, user_request=False,
-               speech=False, reference_tools=()):
-    tools.message_id = message_id
+async def turn(runtime, conv, tools, io, segment_id, text, images=None, *, user_request=False,
+               speech=False, reference_tools=(), voice_input=None):
     tools.reference_read = False
     completed, pending = [], ""
     shown_images, email_drafts = [], []
@@ -237,6 +255,8 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
         if user_request and runtime.name == "codex":
             options["effort"] = config.VOICE_EFFORT if speech else config.WRITTEN_EFFORT
         events = runtime.send(text, **options)
+        if voice_input:
+            events = voice_input.screen(events)
         async for ev in events:
             if first_text and ev.kind in ("text", "assistant_text") and ev.text:
                 first_text = False
@@ -277,6 +297,13 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
                     notify(ev.payload or {})
         failed = False
     finally:
+        if voice_input:
+            if voice_input.ignored:
+                if ignored := getattr(io, "voice_ignored", None):
+                    ignored()
+            else:
+                # A cancellation or provider failure is not a decision to ignore.
+                voice_input.accept()
         if pending:
             completed.append(pending)
         if completed or shown_images or email_drafts:

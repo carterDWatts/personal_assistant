@@ -1,7 +1,34 @@
 import io
 import unittest
 import numpy as np
+from engine.runtime import Event
+from engine.tools import ToolError
+from engine.voice.intent import VoiceInput, BACKGROUND
 from engine.voice.recognize import Recognizer, read_exact, live_text
+
+
+class VoiceIntentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_match_requires_the_whole_response_and_passes_normal_text_immediately(self):
+        saved = []
+        gate = VoiceInput(lambda: saved.append(True))
+        async def stream():
+            yield Event("text", "[[")
+            yield Event("text", "backstory]]")
+            self.assertTrue(gate.accepted)
+            yield Event("text", " follows")
+        self.assertEqual([e.text async for e in gate.screen(stream())], ["[[backstory]]", " follows"])
+        self.assertEqual(saved, [True])
+
+    async def test_ignored_turn_blocks_late_tool_execution_and_output(self):
+        gate = VoiceInput(lambda: self.fail("Saved a background pickup"))
+        async def stream():
+            yield Event("assistant_text", BACKGROUND)
+            with self.assertRaises(ToolError):
+                gate.accept()
+            yield Event("tool_use", name="plans_list")
+            yield Event("text", "I'll do it.")
+        self.assertEqual([e async for e in gate.screen(stream())], [])
+        self.assertTrue(gate.ignored)
 
 
 class voice_test(unittest.TestCase):

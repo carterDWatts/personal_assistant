@@ -40,6 +40,10 @@ class Stream:
     def start_turn(self):
         pass  # Claiming the durable request already emitted start.
 
+    def voice_ignored(self):
+        self.pending.append({'type': 'voice_ignored'})
+        self.changed.set()
+
     def delta(self, text):
         if self.audio: self.audio(text)
         if self.pending and self.pending[-1]['type'] == 'delta':

@@ -23,6 +23,13 @@ struct ChatMessage: Identifiable, Codable {
 struct ReplyState {
     private(set) var turn: String?
     private(set) var message: UUID?
+    var voiceInput: (turn: String, row: UUID)?
+
+    mutating func ignoreVoice(_ turn: String?, messages: inout [ChatMessage]) {
+        guard let turn, self.turn == turn, let input = voiceInput, input.turn == turn else { return }
+        messages.removeAll { $0.role == "user" && $0.id == input.row }
+        voiceInput = nil
+    }
 
     mutating func begin(_ turn: String?, messages: inout [ChatMessage]) {
         if let turn, turn == self.turn, message != nil { return }
@@ -51,7 +58,7 @@ struct ReplyState {
 
     mutating func reset(messages: inout [ChatMessage]) {
         finishRows(&messages)
-        turn = nil; message = nil
+        turn = nil; message = nil; voiceInput = nil
     }
 
     private func finishRows(_ messages: inout [ChatMessage]) {

@@ -337,7 +337,7 @@ struct RelayError: LocalizedError {
                 #endif
                 activeTurn = result["turn_id"] as? String
                 if speech { audioTurn = activeTurn }
-                if let turn = activeTurn { emit(["type": "submitted", "turn_id": turn, "speech": speech]) }
+                if let turn = activeTurn { emit(["type": "submitted", "turn_id": turn, "speech": speech, "client_message_id": id.uuidString]) }
                 try await drain()
             } catch {
                 endBackgroundReply()

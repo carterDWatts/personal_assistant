@@ -2,6 +2,24 @@ import XCTest
 @testable import Assistant
 
 @MainActor final class MessageTests: XCTestCase {
+    func testIgnoredVoiceOnlyRemovesItsOwnTemporaryBubble() {
+        var state = ReplyState()
+        let earlier = ChatMessage(role: "user", text: "Wait")
+        let pickup = ChatMessage(role: "user", text: "Wait")
+        var rows = [earlier, pickup]
+        state.voiceInput = ("live", pickup.id)
+        state.begin("live", messages: &rows)
+        state.ignoreVoice("old", messages: &rows)
+        XCTAssertEqual(rows.count, 3)
+        state.ignoreVoice("live", messages: &rows)
+        state.end("live", messages: &rows)
+        XCTAssertEqual(rows.map(\.id), [earlier.id])
+        state.begin("next", messages: &rows)
+        state.ignoreVoice("live", messages: &rows)
+        XCTAssertTrue(state.update("Yes?", turn: "next", replace: false, messages: &rows))
+        XCTAssertEqual(rows.map(\.text), ["Wait", "Yes?"])
+    }
+
     func testTableInStreamAndHistoryPreservesInlineFormattingAndMissingCells() throws {
         let prefix = "Options\n\nItem | Cost | Notes\n:--- | ---: | :---:\n"
         let body = "**Train** | $20 | [Map](https://example.org)\nA\\|B | | Late\n"
