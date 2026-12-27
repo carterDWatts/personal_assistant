@@ -18,7 +18,7 @@ export async function imageRequest(config: Config, user: string, input: any, fet
     return {...row,url:publicURL(config)+'/storage/v1'+(await result.json()).signedURL};
   }
   if (args.operation!=='upload' || typeof args.data!=='string' || args.data.length>5333336 || !['image/jpeg','image/png','image/webp'].includes(args.mime)) throw new Error('invalid_request');
-  let bytes: Uint8Array;
+  let bytes: Uint8Array<ArrayBuffer>;
   try { bytes=Uint8Array.from(atob(args.data),c=>c.charCodeAt(0)); } catch { throw new Error('invalid_request'); }
   if (bytes.length<12 || bytes.length>4000000) throw new Error('invalid_request');
   const magic=args.mime==='image/jpeg' ? bytes[0]===255&&bytes[1]===216&&bytes[2]===255 : args.mime==='image/png'
