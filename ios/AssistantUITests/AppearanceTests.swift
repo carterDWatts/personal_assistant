@@ -2,6 +2,32 @@ import XCTest
 import UIKit
 
 final class AppearanceTests: XCTestCase {
+    func testChatScrollsBehindFixedControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample", "--scroll-stress"]
+        app.launch()
+
+        let conversation = app.scrollViews["Conversation"]
+        let inbox = app.buttons["Open inbox"]
+        let calendar = app.buttons["Open calendar"]
+        let menu = app.buttons["More options"]
+        XCTAssertTrue(conversation.waitForExistence(timeout: 10))
+        let controls = [inbox, calendar, menu]
+        let frames = controls.map(\.frame)
+        for frame in frames {
+            XCTAssertLessThanOrEqual(conversation.frame.minY, frame.minY)
+            XCTAssertGreaterThanOrEqual(frame.width, 44)
+            XCTAssertGreaterThanOrEqual(frame.height, 44)
+        }
+
+        conversation.swipeDown()
+        XCTAssertTrue(app.buttons["Scroll to latest"].waitForExistence(timeout: 5))
+        XCTAssertEqual(controls.map(\.frame), frames)
+        for control in controls { XCTAssertTrue(control.isHittable) }
+        calendar.tap()
+        XCTAssertTrue(app.buttons["Start morning"].waitForExistence(timeout: 5))
+    }
+
     func testWideReplyTableScrollsIndependentlyOfChat() {
         let app = XCUIApplication()
         app.launchArguments = ["--sample"]

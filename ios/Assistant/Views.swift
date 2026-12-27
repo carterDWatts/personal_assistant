@@ -32,11 +32,10 @@ struct DayMarker: View {
     let date: Date
     let palette: Palette
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(palette.line).frame(height: 1)
-            Text(dayLabel(date)).font(.caption).foregroundStyle(palette.muted).fixedSize()
-            Rectangle().fill(palette.line).frame(height: 1)
-        }.padding(.vertical, 4)
+        Text(dayLabel(date))
+            .font(.caption.weight(.medium)).foregroundStyle(palette.muted)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -441,8 +440,9 @@ struct ConversationView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             conversation
+                .clipped()
+                .overlay(alignment: .top) { chatControls }
             BrowserTaskBar(browser: browser)
             PomodoroButton(timer: focusTimer, accent: palette.accent).padding(.horizontal, 20)
             if let error = chat.voiceError {
@@ -502,34 +502,54 @@ struct ConversationView: View {
         }
     }
 
-    // Drawn here rather than in the system bar, which wraps items in glass and clips them on iOS 26.
-    private var header: some View {
-        HStack(spacing: 10) {
-            Mark(palette: palette, thinking: chat.busy).frame(width: 24, height: 24)
-            Text(AssistantIdentity.name).font(.headline).foregroundStyle(palette.ink)
-                .lineLimit(1).minimumScaleFactor(0.8)
+    private var chatControls: some View {
+        HStack {
+            Button { chat.showInbox = true } label: {
+                Mark(palette: palette, thinking: chat.busy)
+                    .frame(width: 28, height: 28)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .accessibilityLabel("Open inbox")
+            .modifier(ChatControlBackground())
             Spacer()
-            Button { chat.showInbox = true } label: { Image(systemName: "tray").frame(width: 44, height: 44) }.buttonStyle(.plain).fixedSize().accessibilityLabel("Open inbox")
-            Button { showDay = true } label: { Image(systemName: "calendar").frame(width: 44, height: 44) }
-                .buttonStyle(.plain).fixedSize().accessibilityLabel("Open calendar")
-            Menu {
-                Button("Clear", systemImage: "eraser") { chat.draft = ""; chat.connect(clear: true) }.disabled(!chat.connected || chat.busy)
-                Button("Money", systemImage: "creditcard") { showMoney = true }
-                Button("Focus timer", systemImage: "timer") { focusTimer.refresh(); focusTimer.presented = true }
-                Button("Start morning", systemImage: "sun.horizon") { chat.startMorning() }.disabled(!chat.connected || chat.busy)
-                Button("Record or import conversation", systemImage: "waveform") { showMeetings = true }
-                Button("Import context", systemImage: "doc.badge.plus") { showImport = true }
-                Button("Connections", systemImage: "link") { showConnections = true }
-                Button("Settings", systemImage: "gearshape") { showSettings = true }
-                if !chat.connected && !chat.busy { Button("Reconnect", systemImage: "arrow.clockwise") { chat.connect() } }
-                if account.signedIn { Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { account.signOut() } }
-            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-            .buttonStyle(.plain).accessibilityLabel("More options")
+            HStack(spacing: 0) {
+                Button { showDay = true } label: {
+                    Image(systemName: "calendar").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Open calendar")
+                moreOptions
+            }
+            .padding(.horizontal, 3)
+            .modifier(ChatControlBackground())
         }
+        .buttonStyle(.plain)
+        .font(.system(size: 19, weight: .medium))
         .foregroundStyle(palette.ink)
-        .padding(.horizontal, 16).padding(.vertical, 2)
-        .background(palette.background.ignoresSafeArea(edges: .top))
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
+        .background {
+            LinearGradient(colors: [palette.background, palette.background.opacity(0.65), palette.background.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var moreOptions: some View {
+        Menu {
+            Button("Clear", systemImage: "eraser") { chat.draft = ""; chat.connect(clear: true) }.disabled(!chat.connected || chat.busy)
+            Button("Money", systemImage: "creditcard") { showMoney = true }
+            Button("Focus timer", systemImage: "timer") { focusTimer.refresh(); focusTimer.presented = true }
+            Button("Start morning", systemImage: "sun.horizon") { chat.startMorning() }.disabled(!chat.connected || chat.busy)
+            Button("Record or import conversation", systemImage: "waveform") { showMeetings = true }
+            Button("Import context", systemImage: "doc.badge.plus") { showImport = true }
+            Button("Connections", systemImage: "link") { showConnections = true }
+            Button("Settings", systemImage: "gearshape") { showSettings = true }
+            if !chat.connected && !chat.busy { Button("Reconnect", systemImage: "arrow.clockwise") { chat.connect() } }
+            if account.signedIn { Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { account.signOut() } }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("More options")
     }
 
     private var conversation: some View {
@@ -574,9 +594,29 @@ struct ConversationView: View {
                 if let prompt = chat.connectionPrompt {
                     ConnectionCard(chat: chat, prompt: prompt, palette: palette)
                 }
-            }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 12)
+            }
+            .padding(.horizontal, 18)
+            // Keep the first row clear of the controls, then scroll through that space.
+            .padding(.top, 52)
+            .padding(.bottom, 12)
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+private struct ChatControlBackground: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(reduceTransparency ? AnyShapeStyle(Color(uiColor: .secondarySystemBackground))
+                                               : AnyShapeStyle(.regularMaterial), in: Capsule())
+                .overlay(Capsule().stroke(.primary.opacity(0.1), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        }
     }
 }
 
