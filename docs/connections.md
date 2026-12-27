@@ -5,6 +5,7 @@ The Mac app offers connection buttons in the conversation when a relevant tool n
 | Connection | Available data | Setup |
 | --- | --- | --- |
 | Weather | Current estimates and forecasts | Automatic; Open-Meteo |
+| Sunday | Today, nutrition, meals, pantry, workouts, running, goals, sleep, daily weight and DXA summaries | [Private worker setup](#sunday) |
 | Google Calendar and Gmail | Calendar events, email search and message text; create, edit and delete events and recurring series, manage guests and reminders | Google sign-in |
 | Google Tasks | Read, create, update, complete and reopen tasks | Separate read/edit Google permissions |
 | Drive, Docs and Sheets | File search, document creation and revision-checked text edits, spreadsheet creation and bounded cell edits | Separate read/edit Google permissions |
@@ -22,6 +23,14 @@ Calendar and event mutations use the Calendar changes grant. Creating, renaming 
 Google read scopes are `tasks.readonly`, `drive.readonly` and `contacts.readonly`. Drive read access includes spreadsheet reads. The developer Google Cloud project must enable Tasks, Drive, Docs, Sheets and People APIs; users only approve the requested Google permission. OAuth consent remains subject to the project's testing/verification settings.
 
 Todoist still uses guided token setup. Notion uses OAuth with a page picker. GitHub and Supabase use OAuth with PKCE, expiring credentials and automatic refresh. Tokens can have wider privileges at the provider; ordinary account tools expose only their implemented operations. Workspace editing has a separate operation journal; owner-development tools have separate gates. Notion uses POST for its search endpoint, which does not modify pages. No additional paid inference service is involved.
+
+## Sunday
+
+On the single-owner worker, set `ASSISTANT_SUNDAY_ORIGIN` to the HTTPS origin of Sunday. Put a dedicated read-only key from **Sunday → Account → Connections → Bunny Man** in the worker secret `ASSISTANT_SUNDAY_READ_KEY`. Restart the worker. Never paste the key into chat or use a Sunday agent key. This connector has no desktop or phone credential field. Do not use an owner-wide secret on a shared worker.
+
+The worker registers three live tools only when configured. `sunday_today` reads the current plan and actuals. `sunday_schema` describes the shared subset. `sunday_query` runs a bounded SQLite SELECT on a disposable copy at Sunday. There is no background mirror. Set `ASSISTANT_SUNDAY_MORNING=1` for automatic Today prefetch in hosted morning sessions. History is never prefetched. Private results can enter model context and replies can remain in conversation history.
+
+To disconnect immediately, revoke the key in Sunday. Remove the worker settings and restart to remove the tools. Test deployments read only `ASSISTANT_TEST_SUNDAY_*` settings. Run `ASSISTANT_ENV=test SUNDAY_TEST_SOURCE=/path/to/Sunday python -m pytest tst/sunday*_test.py` with OpenSSL installed for the local HTTPS contract test. It uses a temporary database and a local certificate.
 
 ## Connection architecture
 
