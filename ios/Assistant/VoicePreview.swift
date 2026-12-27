@@ -18,13 +18,13 @@ import Combine
         let token = generation
         status = ready() ? "Playing sample…" : "Sample will play after the reply."
         task = Task { [weak self] in
-            while !ready() {
+            while !ready() || !voice.transcript.isEmpty {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard !Task.isCancelled else { return }
             }
             guard let self, !Task.isCancelled, generation == token else { return }
             let wasMuted = voice.muted
-            voice.setMuted(true)
+            voice.setMuted(true, finishUtterance: false)
             let activatedSession = !voice.active
             restore = {
                 voice.setMuted(wasMuted)

@@ -9,7 +9,7 @@ extension LiveVoice {
         try await feedRecording(url)
     }
 
-    func feedRecording(_ url: URL, pauseExtension: Double = 0, endSegmentAtPause: Bool = false) async throws {
+    func feedRecording(_ url: URL, pauseExtension: Double = 0, endSegmentAtPause: Bool = false, trailingSilence: Bool = true) async throws {
         let file = try AVAudioFile(forReading: url)
         let frames = AVAudioFrameCount(file.processingFormat.sampleRate * 0.02)
         let clock = ContinuousClock()
@@ -35,6 +35,7 @@ extension LiveVoice {
             deadline += .milliseconds(20)
             try await clock.sleep(until: deadline)
         }
+        guard trailingSilence else { return }
         // Use actual silence and the production endpoint timer, not endAudio().
         for _ in 0..<150 {
             let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames)!

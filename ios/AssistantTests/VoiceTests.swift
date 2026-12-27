@@ -44,6 +44,48 @@ import AVFoundation
         preview.stop()
     }
 
+    func testMuteSendsTheCurrentMessageOnceAndIgnoresNewAudio() async throws {
+        let relay = MockTransport()
+        let chat = Chat(transport: relay)
+        defer { chat.endVoice(); relay.close() }
+        chat.connect(clear: true)
+        for _ in 0..<50 where !chat.connected { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(chat.connected)
+        chat.toggleVoice()
+        let voice = chat.liveVoice
+        try await voice.beginReplay()
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "input", withExtension: "wav"))
+        try await voice.feedRecording(input, trailingSilence: false)
+        XCTAssertFalse(voice.transcript.isEmpty)
+        chat.toggleMute()
+        XCTAssertTrue(voice.muted)
+        try await voice.feedRecording(input, trailingSilence: false)
+        let history = try await relay.clientRequest("bootstrap", [:])
+        let turns = try XCTUnwrap(history["history"] as? [[String: Any]]).filter { $0["role"] as? String == "user" }
+        XCTAssertEqual(turns.count, 1)
+        XCTAssertTrue((turns.first?["content"] as? String)?.lowercased().contains("one short greeting") == true)
+        XCTAssertTrue(voice.transcript.isEmpty)
+        XCTAssertTrue(voice.muted)
+    }
+
+    func testQuickUnmuteDoesNotLoseOrRepeatTheDraft() async throws {
+        let voice = LiveVoice()
+        defer { voice.stop() }
+        var sent: [String] = []
+        voice.onUtterance = { sent.append($0) }
+        try await voice.beginReplay()
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "input", withExtension: "wav"))
+        try await voice.feedRecording(input, trailingSilence: false)
+        let draft = voice.transcript
+        XCTAssertFalse(draft.isEmpty)
+        voice.setMuted(true)
+        voice.setMuted(false)
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertEqual(sent, [draft])
+        XCTAssertTrue(voice.transcript.isEmpty)
+        XCTAssertFalse(voice.muted)
+    }
+
     func testMutingMicrophonePreservesReplyPlayback() async throws {
         let voice = LiveVoice()
         defer { voice.stop() }

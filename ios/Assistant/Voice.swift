@@ -15,8 +15,9 @@ private final class Capture: @unchecked Sendable {
     }
 
     func consume(_ buffer: AVAudioPCMBuffer) {
-        lock.lock(); let request = request; lock.unlock()
+        lock.lock()
         request?.append(buffer)
+        lock.unlock()
         count += 1
         guard count % 3 == 0, let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
         let n = Int(buffer.frameLength)
@@ -57,6 +58,7 @@ private final class Capture: @unchecked Sendable {
     private var heardAt = Date()
     private var signalAt = Date.distantPast
     private var endpoint: Task<Void, Never>?
+    private var muteDeadline: Task<Void, Never>?
     private var draft = DictationDraft()
     private var refresh: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
@@ -303,7 +305,10 @@ private final class Capture: @unchecked Sendable {
         captureRestarts += 1
         VoiceDiagnostics.record("capture_restarted")
         log.notice("restarting stalled microphone")
+        let wasMuted = muted
+        if muteDeadline != nil { commitUtterance() }
         stop()
+        muted = wasMuted
         begin()
     }
 
@@ -341,7 +346,17 @@ private final class Capture: @unchecked Sendable {
     }
 
     private func recognized(_ token: UUID, _ result: SFSpeechRecognitionResult?, _ error: Error?) {
-        guard active, !muted, listening == token else { return }
+        guard active, listening == token else { return }
+        if muted {
+            // Only audio captured before the tap can still be in this request.
+            guard muteDeadline != nil else { return }
+            if let result {
+                draft.update(result.bestTranscription.formattedString)
+                transcript = draft.text
+            }
+            if result?.isFinal == true || error != nil { commitUtterance() }
+            return
+        }
         interruptionCheck?.cancel(); interruptionCheck = nil
         if let result {
             let text = result.bestTranscription.formattedString
@@ -396,7 +411,7 @@ private final class Capture: @unchecked Sendable {
             let delay = min(2.0, Double(recognitionFailures) * 0.4)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, self.active, self.listening == token else { return }
+                guard let self, self.active, !self.muted, self.listening == token else { return }
                 self.listen(preservingUtterance: !self.transcript.isEmpty)
                 if !self.transcript.isEmpty { self.armEndpoint() }
             }
@@ -421,37 +436,60 @@ private final class Capture: @unchecked Sendable {
     }
 
     private func commitUtterance() {
-        guard active, !muted else { return }
+        guard active, !muted || muteDeadline != nil else { return }
         endpoint?.cancel()
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        // These are floor-control commands, not user turns. Keep the recognizer
-        // open instead of sending a request that makes the assistant answer.
-        if keepListeningCommand(text) {
+        let hold = keepListeningCommand(text)
+        if hold {
             VoiceDiagnostics.record("keep_listening")
+        } else if !text.isEmpty {
+            VoiceDiagnostics.record("utterance_submitted", ["since_sound": Date().timeIntervalSince(signalAt), "since_words": Date().timeIntervalSince(heardAt)])
+        }
+        if muted {
+            clearMutedInput()
+        } else {
             request?.endAudio()
+            listen()
+        }
+        guard !hold, !text.isEmpty else { return }
+        log.notice("utterance submitted")
+        onUtterance?(text)
+    }
+
+    /// Cut off new audio immediately. Give the last few words time to reach the transcript.
+    func setMuted(_ value: Bool, finishUtterance: Bool = true) {
+        guard active, value != muted else { return }
+        if !value {
+            if muteDeadline != nil { commitUtterance() }
+            muted = false
             listen()
             return
         }
-        if !text.isEmpty { VoiceDiagnostics.record("utterance_submitted", ["since_sound": Date().timeIntervalSince(signalAt), "since_words": Date().timeIntervalSince(heardAt)]) }
-        request?.endAudio()
-        listen()
-        if !text.isEmpty { log.notice("utterance submitted"); onUtterance?(text) }
+        muted = true
+        capture.attach(nil)
+        inputLevel = 0
+        interruptionCheck?.cancel(); interruptionCheck = nil
+        endpoint?.cancel(); endpoint = nil
+        request?.endAudio(); request = nil
+        // Never let a silent mute during playback turn speaker echo into a message.
+        let pendingSpeech = !speaking && !echo.isRecent() && Date().timeIntervalSince(signalAt) < 1
+        guard finishUtterance, !transcript.isEmpty || pendingSpeech else {
+            clearMutedInput()
+            return
+        }
+        muteDeadline = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.commitUtterance()
+        }
     }
 
-    /// Muting drops the microphone from the recognizer; playback continues and the level meter rests.
-    func setMuted(_ value: Bool) {
-        guard active, value != muted else { return }
-        muted = value
-        if value {
-            interruptionCheck?.cancel(); interruptionCheck = nil
-            endpoint?.cancel(); endpoint = nil
-            listening = UUID(); task?.cancel(); task = nil
-            request?.endAudio(); request = nil
-            capture.attach(nil)
-            transcript = ""; inputLevel = 0
-        } else {
-            listen()
-        }
+    private func clearMutedInput() {
+        muteDeadline?.cancel(); muteDeadline = nil
+        listening = UUID()
+        task?.cancel(); task = nil
+        draft = DictationDraft()
+        transcript = ""
     }
 
     func speak(_ text: String) {
@@ -613,6 +651,7 @@ private final class Capture: @unchecked Sendable {
         replyAudioComplete = true
         silencePlayback()
         endpoint?.cancel(); refresh?.cancel(); watchdog?.cancel(); interruptionCheck?.cancel()
+        muteDeadline?.cancel(); muteDeadline = nil
         listening = UUID()
         task?.cancel(); task = nil
         request?.endAudio(); request = nil
