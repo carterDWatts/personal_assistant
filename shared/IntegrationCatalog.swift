@@ -13,6 +13,8 @@ struct IntegrationDefinition: Decodable, Identifiable {
     let name: String
     let action: String
     let auth: String
+    let localAuth: String?
+    let webOnly: Bool?
     let setupURL: String
     let instructions: String
     let capabilities: [String]

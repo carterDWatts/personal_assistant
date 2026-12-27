@@ -39,6 +39,26 @@ function slot(provider: string, grant: string) {
   throw new Error('invalid_request');
 }
 
+// Verify Sunday access with the schema alone. No fitness records are needed for sign-in.
+async function profile(provider: string, token: string, fetcher: typeof fetch) {
+  const details = providers[provider];
+  const sunday = provider === 'sunday';
+  if (sunday && !/^sun_read_v1_[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('connection_rejected');
+  const headers: Record<string, string> = {Authorization:`Bearer ${token}`, ...details.headers};
+  if (sunday) headers['Content-Type'] = 'application/json';
+  const result = await fetcher(details.url, {
+    headers, redirect:'error', signal:AbortSignal.timeout(10000),
+    ...(sunday && {method:'POST', body:JSON.stringify({action:'schema'})}),
+  });
+  if (!result.ok) throw new Error('connection_rejected');
+  const data = await result.json();
+  if (!sunday) return data;
+  if (data?.version !== 1 || !Array.isArray(data.data?.tables?.daily_metrics)) {
+    throw new Error('connection_rejected');
+  }
+  return {name:'Sunday'};
+}
+
 export async function connection(config: Config, user: string, input: any, fetcher: typeof fetch) {
   // Every operation validates the authenticated owner and device before external I/O.
   const rows = await store(config,user,input.device_id,'list',{},fetcher) as any[];
@@ -93,21 +113,9 @@ export async function connection(config: Config, user: string, input: any, fetch
   }
   if (input.action === 'connection_token') {
     if (!Object.hasOwn(providers,provider) || typeof args.token !== 'string' || !args.token.trim() || args.token.length>8192) throw new Error('invalid_request');
-    const token = args.token.trim(), details=providers[provider];
-    const sunday = provider === 'sunday';
-    if (sunday && !/^sun_read_v1_[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('connection_rejected');
-    const headers: Record<string, string> = {Authorization:`Bearer ${token}`, ...details.headers};
-    if (sunday) headers['Content-Type'] = 'application/json';
-    const result = await fetcher(details.url, {
-      headers, redirect:'error', signal:AbortSignal.timeout(10000),
-      ...(sunday && {method:'POST', body:JSON.stringify({action:'schema'})}),
-    });
-    if (!result.ok) throw new Error('connection_rejected');
-    const data = await result.json();
-    if (sunday && (data?.version !== 1 || !Array.isArray(data.data?.tables?.daily_metrics))) {
-      throw new Error('connection_rejected');
-    }
-    const account = sunday ? 'Sunday' : String(data.login || data.name || provider).slice(0,200);
+    const token = args.token.trim();
+    const data = await profile(provider, token, fetcher);
+    const account = String(data.login || data.name || provider).slice(0,200);
     await store(config,user,input.device_id,'save',{slot:name,ciphertext:await seal(config,token,`${user}:${name}`),metadata:{account}},fetcher);
     return {account};
   }
@@ -186,11 +194,15 @@ export async function accountCallback(req: Request, config: Config, provider: Ac
     const token=await response.json();
     if (!token.access_token || token.error || (['supabase','spotify'].includes(provider) && !token.refresh_token)) throw new Error('connection_rejected');
     if (provider==='spotify' && !details.parameters.scope.split(' ').every(scope => (token.scope || '').split(' ').includes(scope))) throw new Error('connection_rejected');
-    const profile=await fetcher(providers[provider].url,{headers:{Authorization:'Bearer '+token.access_token,...providers[provider].headers},redirect:'error',signal:AbortSignal.timeout(10000)});
-    if (!profile.ok) throw new Error('connection_rejected');
-    const info=await profile.json();
-    const account=provider==='github'?String(info.login):provider==='spotify'?String(info.display_name || info.id):provider==='notion'?String(token.workspace_name || info.name || 'Notion workspace'):'Supabase account';
-    const credential=JSON.stringify({token:token.access_token,refresh_token:token.refresh_token,token_uri:details.token,
+    if (provider==='sunday' && (token.scope !== details.parameters.scope || token.token_type?.toLowerCase() !== 'bearer')) {
+      throw new Error('connection_rejected');
+    }
+    const info=await profile(provider,token.access_token,fetcher);
+    const account = provider==='github' ? String(info.login)
+      : provider==='spotify' ? String(info.display_name || info.id)
+      : provider==='notion' ? String(token.workspace_name || info.name || 'Notion workspace')
+      : provider==='sunday' ? info.name : 'Supabase account';
+    const credential = provider==='sunday' ? token.access_token : JSON.stringify({token:token.access_token,refresh_token:token.refresh_token,token_uri:details.token,
       client_id:details.id,client_secret:details.secret,provider,
       expiry:token.expires_in?new Date(Date.now()+token.expires_in*1000).toISOString():null});
     await store(config,intent.user_id,intent.device_id,'complete',{intent_id:intent.id,

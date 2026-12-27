@@ -590,6 +590,7 @@ struct ConnectionCard: View {
         switch prompt.phase {
         case .failed(let text): return text
         case .connecting: return Service.usesToken(prompt.provider) ? "Checking the token." : "Finish signing in to continue."
+        case .needed where prompt.provider == "sunday": return "Approve read-only access here. Your fitness log stays in Sunday."
         case .needed: return Service.usesToken(prompt.provider)
             ? "Add your access token securely."
             : "Sign in to grant the access this request needs."
@@ -731,7 +732,7 @@ struct ConnectionsView: View {
     }
 
     private func authorize(_ provider: String, _ grant: String?) {
-        working = provider + "/" + (grant ?? ""); problem = ""
+        working = grant.map { provider + "/" + $0 } ?? provider; problem = ""
         Task {
             do { try await chat.authorize(provider: provider, grant: grant) } catch { problem = error.localizedDescription }
             working = nil

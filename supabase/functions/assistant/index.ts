@@ -14,9 +14,10 @@ const config = {
   identity,
   credentialKey: Deno.env.get("ASSISTANT_CREDENTIAL_KEY"),
   plaid: {id:Deno.env.get('PLAID_CLIENT_ID'),secret:Deno.env.get('PLAID_SECRET'),environment:Deno.env.get('PLAID_ENV') || 'sandbox'},
-  oauthApps: Object.fromEntries(integrations.filter(item => item.oauth).map(item => [item.id, {
-    id: Deno.env.get(item.oauth!.clientIdEnv), secret: Deno.env.get(item.oauth!.clientSecretEnv),
-  }])),
+  oauthApps: Object.fromEntries(integrations.flatMap(({id, oauth}) => {
+    if (!oauth?.clientIdEnv) return [];
+    return [[id, {id: Deno.env.get(oauth.clientIdEnv), secret: oauth.clientSecretEnv ? Deno.env.get(oauth.clientSecretEnv) : undefined}]];
+  })),
 };
 const http = handler(config);
 Deno.serve((req) => {

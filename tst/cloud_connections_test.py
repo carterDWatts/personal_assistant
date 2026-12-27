@@ -62,12 +62,15 @@ class cloud_connections_test(MapTest):
         self.map.execute('select assistant.emit(%s,%s,%s)',(self.owner,turn,jsonb({'type':'connection_required','action':action,'slot':slot,'scopes':scopes or []})))
         return turn
 
-    def test_sunday_key_resumes_only_its_request_and_disconnect_is_scoped(self):
+    def test_sunday_approval_resumes_only_its_request_and_disconnect_is_scoped(self):
         turn = self.waiting_request('sunday_connect', 'sunday')
         self.store('save', {'slot':'todoist','ciphertext':'other','metadata':{}})
         self.map.execute('select assistant.resume_connection()')
         self.assertFalse(self.map.value("select count(*) from assistant.turns where status='queued'"))
-        self.store('save', {'slot':'sunday','ciphertext':'sealed','metadata':{'account':'Sunday'}})
+        intent = self.store('begin', {'slot':'sunday','state_hash':'sunday-state','verifier':'sealed'})
+        self.store('claim', {'state_hash':'sunday-state'})
+        self.store('complete', {**intent,'ciphertext':'sealed','metadata':{'account':'Sunday','kind':'oauth'}})
+        self.assertEqual(self.store('status', intent)['state'], 'connected')
         self.map.execute('select assistant.resume_connection()')
         self.map.execute('select assistant.resume_connection()')
         resumed = self.map.value("select resumed_turn from assistant.connection_waits where turn_id=%s", (turn,))

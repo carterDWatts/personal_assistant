@@ -581,7 +581,9 @@ func plain(_ value: Any?) -> String {
     func authorize(provider: String, grant: String?, promptID: UUID? = nil) async throws {
         let started = try await transport.startConnection(provider: provider, grant: grant)
         if let promptID, connectionPrompt?.id != promptID { return }
-        if let url = started.url { _ = try await WebAuth.shared.run(url) }
+        if let url = started.url {
+            _ = try await WebAuth.shared.run(url, preferApp: IntegrationCatalog.find(provider)?.webOnly != true)
+        }
         var state = try await transport.connectionState(intent: started.intent)
         var waited = 0
         while ["pending", "processing"].contains(state.state) && waited < 30 {

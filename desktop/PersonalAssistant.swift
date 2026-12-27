@@ -253,7 +253,7 @@ struct ServiceConnectionForm: View {
             ProgressView("Checking sign-in availability…").controlSize(.small)
         } else if chat.serviceConfigured[provider] == false {
             Text("I can’t open \(ServiceSetup.entries[provider]?.name ?? provider) sign-in yet. The app’s developer registration needs to be completed first. There’s nothing to approve in your browser.").font(.callout).foregroundStyle(.secondary)
-        } else if IntegrationCatalog.find(provider)?.auth != "token" {
+        } else if let definition = IntegrationCatalog.find(provider), (definition.localAuth ?? definition.auth) != "token" {
             Button("Sign in to \(ServiceSetup.entries[provider]?.name ?? provider)") { chat.connectService(provider) }.buttonStyle(.borderedProminent).disabled(chat.googleConnecting)
         } else if let setup = ServiceSetup.entries[provider] {
             VStack(alignment: .leading, spacing: 8) {

@@ -26,7 +26,9 @@ Todoist still uses guided token setup. Notion uses OAuth with a page picker. Git
 
 ## Sunday
 
-Ask Bunny Man when you have time for the workout scheduled in Sunday, or select **Sunday** in **Connections**. Open **Sunday → Account → Connections → Bunny Man → Create read-only key**. Paste the key in the secure connection field. Keep it out of chat. Bunny Man verifies access by requesting the shared schema before saving the key. The hosted worker uses the encrypted credential store. A standalone Mac uses its own Keychain.
+On iPhone, ask Bunny Man to plan around a Sunday workout or open **… → Connections → Sunday → Connect**. Sign in if prompted and approve read-only access in the Sunday sheet. You return to Bunny Man automatically. Approval resumes the pending request once.
+
+The hosted gateway uses the public `bunny-man` client with S256 PKCE and the single scope `sunday.read`. Register the exact HTTPS callback at `<public gateway>/functions/v1/assistant/sunday/callback` in Sunday. Only the gateway exchanges the code, checks the report schema and encrypts the credential. The phone receives a completion status. Existing keys remain supported. Standalone Macs use a separate Keychain connection.
 
 Sunday owns the records. `sunday_today` reads a fresh snapshot with the account date, time zone and units. `sunday_schema` describes the available fields. `sunday_query` runs a bounded SQLite SELECT on Sunday's isolated report. Sunday excludes private notes, chats, photos, original reports, routes and account credentials. Results can enter model context and replies can remain in chat history. There is no background mirror or write access.
 

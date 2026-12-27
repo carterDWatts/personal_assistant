@@ -186,7 +186,16 @@
       "name": "Sunday",
       "domains": ["sunday.carterwatts.xyz"],
       "action": "sunday_connect",
-      "auth": "token",
+      "auth": "oauth",
+      "localAuth": "token",
+      "webOnly": true,
+      "oauth": {
+        "authorize": "https://sunday.carterwatts.xyz/api/bunny/v1/authorize",
+        "token": "https://sunday.carterwatts.xyz/api/bunny/v1/token",
+        "clientAuth": "pkce",
+        "publicClientId": "bunny-man",
+        "parameters": {"scope": "sunday.read"}
+      },
       "setupURL": "https://sunday.carterwatts.xyz/",
       "instructions": "In Sunday, go to Account → Connections → Bunny Man and choose Create read-only key. Paste it here to share nutrition, training, goals, sleep and body measurements. You can revoke access in Sunday.",
       "capabilities": ["nutrition.read", "training.read", "goals.read", "measurements.read"],

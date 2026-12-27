@@ -178,7 +178,85 @@ test('revoked connections cannot contact providers and rejected tokens are not s
   assert.equal(calls,2);
 });
 
-import { accountCallback, unseal } from '../supabase/functions/assistant/connections.ts';
+import { accountCallback, hash, unseal } from '../supabase/functions/assistant/connections.ts';
+
+test('Sunday approval binds the code to the initiating phone and never returns its key', async () => {
+  const settings = {...connectedConfig, publicUrl:'https://gateway.example/'};
+  const callback = 'https://gateway.example/functions/v1/assistant/sunday/callback';
+  const key = 'sun_read_v1_' + 'B'.repeat(43);
+  const base = 'https://sunday.carterwatts.xyz/api/bunny/v1/';
+  const start = {device_id:device,action:'connection_start',args:{provider:'sunday'}};
+  for (const scenario of ['allowed','denied','expired','wrong-scope','bad-key','bad-schema']) {
+    const calls: string[] = [];
+    let intent:any, claimed=false, challenge='';
+    const fetcher:typeof fetch = async (url,options) => {
+      if (String(url).startsWith(config.url+'/')) {
+        const rpc = JSON.parse(String(options?.body));
+        calls.push(rpc.p_action);
+        if (rpc.p_action==='list') return Response.json([]);
+        if (rpc.p_action==='begin') {
+          intent={...rpc.p_args,id:device,user_id:rpc.p_user,device_id:rpc.p_device};
+          return Response.json({intent_id:device});
+        }
+        if (rpc.p_action==='claim') {
+          assert.equal(rpc.p_args.state_hash,intent.state_hash);
+          if (claimed || scenario==='expired') return Response.json({message:'invalid_request'},{status:400});
+          claimed=true;
+          return Response.json(intent);
+        }
+        if (rpc.p_action==='complete') {
+          assert.equal(rpc.p_user,owner);
+          assert.equal(rpc.p_device,device);
+          assert.equal(rpc.p_args.intent_id,intent.id);
+          assert.equal(await unseal(settings,rpc.p_args.ciphertext,owner+':sunday'),key);
+          assert.equal(rpc.p_args.metadata.account,'Sunday');
+          assert.ok(!JSON.stringify(rpc).includes(key));
+        }
+        return Response.json({});
+      }
+      assert.equal(options?.method,'POST');
+      assert.equal(options?.redirect,'error');
+      if (String(url)===base+'token') {
+        calls.push('exchange');
+        const form=new URLSearchParams(String(options?.body));
+        assert.equal(form.get('redirect_uri'),callback);
+        assert.equal(form.get('grant_type'),'authorization_code');
+        assert.equal(form.get('code'),'temporary');
+        assert.equal(form.get('client_id'),'bunny-man');
+        assert.equal(form.has('client_secret'),false);
+        assert.equal(await hash(form.get('code_verifier')!),challenge);
+        return Response.json({token_type:'Bearer',scope:scenario==='wrong-scope'?'extra':'sunday.read',
+                              access_token:scenario==='bad-key'?'other':key});
+      }
+      assert.equal(String(url),base+'read');
+      calls.push('schema');
+      assert.equal(new Headers(options?.headers).get('authorization'),'Bearer '+key);
+      assert.deepEqual(JSON.parse(String(options?.body)),{action:'schema'});
+      return Response.json(scenario==='bad-schema'?{}:{version:1,data:{tables:{daily_metrics:[]}}});
+    };
+    const begin=await connection(settings,owner,start,fetcher);
+    const auth=new URL(begin.url);
+    assert.equal(auth.origin+auth.pathname,base+'authorize');
+    assert.equal(auth.searchParams.get('redirect_uri'),callback);
+    assert.equal(auth.searchParams.get('client_id'),'bunny-man');
+    assert.equal(auth.searchParams.get('scope'),'sunday.read');
+    assert.equal(auth.searchParams.get('code_challenge_method'),'S256');
+    assert.equal(auth.searchParams.has('code_verifier'),false);
+    challenge=auth.searchParams.get('code_challenge')!;
+    const query=scenario==='denied'?'error=access_denied':'code=temporary';
+    const req=new Request(callback+'?state='+auth.searchParams.get('state')+'&'+query);
+    const result=await accountCallback(req,settings,'sunday',fetcher);
+    const success=scenario==='allowed';
+    assert.equal(result.headers.get('location'),'personal-assistant://connection?status='+(success?'connected':'failed'));
+    assert.equal(calls.includes('complete'),success);
+    assert.equal(calls.includes('exchange'),!['denied','expired'].includes(scenario));
+    assert.equal(calls.includes('schema'),success || scenario==='bad-schema');
+    if (success) {
+      await accountCallback(req,settings,'sunday',fetcher);
+      assert.equal(calls.filter(x=>x==='exchange').length,1);
+    }
+  }
+});
 
 test('Sunday verifies its read-only key against the schema and stores only encrypted access', async () => {
   const token = 'sun_read_v1_' + 'A'.repeat(43);
@@ -289,6 +367,9 @@ test('connection listing distinguishes saved access from configured sign-in', as
   assert.equal(github.configured, false);
   assert.equal(github.kind, 'oauth');
   const notion = result.providers.find((item:any) => item.id === 'notion');
+  const sunday = result.providers.find((item:any) => item.id === 'sunday');
+  assert.equal(sunday.kind,'oauth');
+  assert.equal(sunday.configured,true);
   assert.equal(notion.kind, 'oauth');
   assert.equal(notion.configured, false);
   assert.equal(notion.state, 'absent');
@@ -296,7 +377,7 @@ test('connection listing distinguishes saved access from configured sign-in', as
 });
 
 test('missing registrations and token-only services never create an OAuth intent', async () => {
-  for (const provider of ['github','supabase','todoist','sunday','notion','unregistered']) {
+  for (const provider of ['github','supabase','todoist','notion','unregistered']) {
     const actions: string[] = [];
     await assert.rejects(connection(connectedConfig,owner,{action:'connection_start',device_id:device,args:{provider}},async (_url,options) => {
       actions.push(JSON.parse(String(options?.body)).p_action);

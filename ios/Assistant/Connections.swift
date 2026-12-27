@@ -58,12 +58,12 @@ enum Service {
     private var attempt: UUID?
     private var native = false
 
-    func run(_ url: URL) async throws -> URL {
+    func run(_ url: URL, preferApp: Bool = true) async throws -> URL {
         guard completion == nil, url.scheme == "https" else { throw URLError(.badURL) }
         return try await withCheckedThrowingContinuation { continuation in
-            let id = UUID(); attempt = id; completion = continuation; native = true
+            let id = UUID(); attempt = id; completion = continuation; native = preferApp
             Task { @MainActor in
-                let opened = await UIApplication.shared.open(url, options: [.universalLinksOnly: true])
+                let opened = preferApp ? await UIApplication.shared.open(url, options: [.universalLinksOnly: true]) : false
                 guard attempt == id else { return }
                 if !opened {
                     native = false

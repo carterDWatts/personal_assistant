@@ -324,6 +324,25 @@ final class EmailReviewTests: XCTestCase {
         XCTAssertTrue(connect.waitForExistence(timeout: 15)); connect.tap()
         XCTAssertTrue(app.buttons["Dismiss connection"].waitForNonExistence(timeout: 5))
     }
+    func testSundayOpensApprovalWithoutAskingForAKey() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample"]
+        app.launch()
+        let more = app.buttons["More options"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15))
+        more.tap()
+        app.buttons["Connections"].tap()
+        let sunday = app.staticTexts["Sunday"]
+        XCTAssertTrue(sunday.waitForExistence(timeout: 5))
+        if !sunday.isHittable { app.swipeUp() }
+        let row = app.cells.containing(.staticText, identifier: "Sunday").firstMatch
+        XCTAssertTrue(row.buttons["Connect"].waitForExistence(timeout: 5))
+        row.buttons["Connect"].tap()
+        XCTAssertTrue(row.buttons["Disconnect"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        row.buttons["Disconnect"].tap()
+        XCTAssertTrue(row.buttons["Connect"].waitForExistence(timeout: 5))
+    }
     func testDraftShowsRecipientsAndRequiresSendButton() {
         let app = XCUIApplication()
         app.launchArguments = ["--sample"]
