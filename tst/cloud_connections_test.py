@@ -62,6 +62,22 @@ class cloud_connections_test(MapTest):
         self.map.execute('select assistant.emit(%s,%s,%s)',(self.owner,turn,jsonb({'type':'connection_required','action':action,'slot':slot,'scopes':scopes or []})))
         return turn
 
+    def test_sunday_key_resumes_only_its_request_and_disconnect_is_scoped(self):
+        turn = self.waiting_request('sunday_connect', 'sunday')
+        self.store('save', {'slot':'todoist','ciphertext':'other','metadata':{}})
+        self.map.execute('select assistant.resume_connection()')
+        self.assertFalse(self.map.value("select count(*) from assistant.turns where status='queued'"))
+        self.store('save', {'slot':'sunday','ciphertext':'sealed','metadata':{'account':'Sunday'}})
+        self.map.execute('select assistant.resume_connection()')
+        self.map.execute('select assistant.resume_connection()')
+        resumed = self.map.value("select resumed_turn from assistant.connection_waits where turn_id=%s", (turn,))
+        self.assertTrue(resumed)
+        self.assertEqual(self.map.value("select count(*) from assistant.turns where status='queued'"), 1)
+        self.store('remove', {'slot':'sunday'})
+        self.assertEqual([item['slot'] for item in self.store('list')], ['todoist'])
+        with self.assertRaises(psycopg.Error):
+            self.store('save', {'slot':'unknown','ciphertext':'sealed','metadata':{}})
+
     def test_verified_connection_resumes_waiting_step_once_without_user_message(self):
         turn=self.waiting_request()
         intent=self.store('begin',{'slot':'notion','state_hash':'resume','verifier':'sealed'})

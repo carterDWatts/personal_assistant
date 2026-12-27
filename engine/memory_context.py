@@ -62,10 +62,12 @@ class MemoryContext:
         job = self.job
         nearby = [] if self.source or (job.get('payload') or {}).get('external') else self.map.rows(
             "select id,role,left(content,800) content,created_at from memory.messages"
-            " where conversation_id=%s and id<%s and role in ('user','assistant') order by id desc limit 6",
+            " where conversation_id=%s and id<%s and role in ('user','assistant')"
+            " and payload->>'reference_only' is distinct from 'true' order by id desc limit 6",
             (job['conversation_id'], job['message_id']))
         reply = None if self.source or (job.get('payload') or {}).get('external') else self.map.row(
             "select id,left(content,1500) content from memory.messages where conversation_id=%s and id>%s and role='assistant'"
+            " and payload->>'reference_only' is distinct from 'true'"
             " and id<coalesce((select min(id) from memory.messages where conversation_id=%s and id>%s and role='user'),9223372036854775807)"
             " order by id limit 1", (job['conversation_id'],job['message_id'],job['conversation_id'],job['message_id']))
         excerpts, anchors = [], []

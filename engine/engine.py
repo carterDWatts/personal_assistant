@@ -76,6 +76,7 @@ class Session:
                 return replace(spec, fn=call)
             specs = [guarded(spec) for spec in specs]
         self.system_prompt,self.runtime_specs=system,specs
+        self.reference_tools = {spec.name for spec in specs if spec.reference_only}
         await self.runtime.open(system, specs, resume=resume)
         if resume and not getattr(self.runtime, "resumed", True):
             self.seed = self.conv.seed_text(self.conv.tail(30))
@@ -145,7 +146,7 @@ class Session:
         try:
             answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id, mid,
                        f"{opening}\n\n{extra_context}\n\n" + ("The user says:" if role=="user" else "System event (not a user message):") + f"\n{text}", images=image_content,
-                       user_request=role == "user", speech=speech)
+                       user_request=role == "user", speech=speech, reference_tools=self.reference_tools)
             if self.driving_morning and answer_id and not self.read_only and not asks_for_time(text):
                 state = progress(self.map, self.routine_id)
                 if state['state'] != 'complete':
@@ -220,8 +221,10 @@ async def run(mode, map_, runtime, io, device):
         await session.close()
 
 
-async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=None, *, user_request=False, speech=False):
+async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=None, *, user_request=False,
+               speech=False, reference_tools=()):
     tools.message_id = message_id
+    tools.reference_read = False
     completed, pending = [], ""
     shown_images, email_drafts = [], []
     answer_id = None
@@ -249,8 +252,18 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
                 pending = ""
             elif ev.kind == "tool_use":
                 io.note(ev.name)
-                conv.record(segment_id, "tool", None, {"call": ev.name, "input": ev.payload})
+                # A rejected copy to record_save must not save the same data in the audit log.
+                private = ev.name in reference_tools or (tools.reference_read and ev.name == "record_save")
+                details = {} if private else {"input": ev.payload}
+                conv.record(segment_id, "tool", None, {"call": ev.name, **details})
             elif ev.kind == "tool_result":
+                if ev.name in reference_tools:
+                    error = bool((ev.payload or {}).get("is_error"))
+                    tools.reference_read |= not error
+                    conv.record(segment_id, "tool", None, {"result_for": ev.name, "is_error": error})
+                    if error and (notify := getattr(io, "tool_result", None)):
+                        notify(ev.payload or {})
+                    continue
                 import json
                 try:
                     receipt=json.loads((ev.payload or {}).get('content',''))
@@ -268,7 +281,10 @@ async def turn(runtime, conv, tools, io, segment_id, message_id, text, images=No
             completed.append(pending)
         if completed or shown_images or email_drafts:
             final_text = "\n\n".join(completed) or ("I’ve prepared the email for your review." if email_drafts else "Image")
-            answer_id = conv.record(segment_id, "assistant", final_text, {"interrupted": failed, "images":list(dict.fromkeys(shown_images)), "email_drafts":list(dict.fromkeys(email_drafts))})
+            payload = {"interrupted": failed, "images":list(dict.fromkeys(shown_images)), "email_drafts":list(dict.fromkeys(email_drafts))}
+            if tools.reference_read:
+                payload["reference_only"] = True
+            answer_id = conv.record(segment_id, "assistant", final_text, payload)
             if replace := getattr(io, "replace_text", None):
                 replace(final_text)
         if runtime.session_id:

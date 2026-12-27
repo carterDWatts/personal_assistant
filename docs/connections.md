@@ -5,7 +5,7 @@ The Mac app offers connection buttons in the conversation when a relevant tool n
 | Connection | Available data | Setup |
 | --- | --- | --- |
 | Weather | Current estimates and forecasts | Automatic; Open-Meteo |
-| Sunday | Today, nutrition, meals, pantry, workouts, running, goals, sleep, daily weight and DXA summaries | [Private worker setup](#sunday) |
+| Sunday | Today, nutrition, meals, pantry, workouts, running, goals, sleep, daily weight and DXA summaries | [Read-only connection](#sunday) |
 | Google Calendar and Gmail | Calendar events, email search and message text; create, edit and delete events and recurring series, manage guests and reminders | Google sign-in |
 | Google Tasks | Read, create, update, complete and reopen tasks | Separate read/edit Google permissions |
 | Drive, Docs and Sheets | File search, document creation and revision-checked text edits, spreadsheet creation and bounded cell edits | Separate read/edit Google permissions |
@@ -26,11 +26,15 @@ Todoist still uses guided token setup. Notion uses OAuth with a page picker. Git
 
 ## Sunday
 
-On the single-owner worker, set `ASSISTANT_SUNDAY_ORIGIN` to the HTTPS origin of Sunday. Put a dedicated read-only key from **Sunday → Account → Connections → Bunny Man** in the worker secret `ASSISTANT_SUNDAY_READ_KEY`. Restart the worker. Never paste the key into chat or use a Sunday agent key. This connector has no desktop or phone credential field. Do not use an owner-wide secret on a shared worker.
+Ask Bunny Man when you have time for the workout scheduled in Sunday, or select **Sunday** in **Connections**. Open **Sunday → Account → Connections → Bunny Man → Create read-only key**. Paste the key in the secure connection field. Keep it out of chat. Bunny Man verifies access by requesting the shared schema before saving the key. The hosted worker uses the encrypted credential store. A standalone Mac uses its own Keychain.
 
-The worker registers three live tools only when configured. `sunday_today` reads the current plan and actuals. `sunday_schema` describes the shared subset. `sunday_query` runs a bounded SQLite SELECT on a disposable copy at Sunday. There is no background mirror. Set `ASSISTANT_SUNDAY_MORNING=1` for automatic Today prefetch in hosted morning sessions. History is never prefetched. Private results can enter model context and replies can remain in conversation history.
+Sunday owns the records. `sunday_today` reads a fresh snapshot with the account date, time zone and units. `sunday_schema` describes the available fields. `sunday_query` runs a bounded SQLite SELECT on Sunday's isolated report. Sunday excludes private notes, chats, photos, original reports, routes and account credentials. Results can enter model context and replies can remain in chat history. There is no background mirror or write access.
 
-To disconnect immediately, revoke the key in Sunday. Remove the worker settings and restart to remove the tools. Test deployments read only `ASSISTANT_TEST_SUNDAY_*` settings. Run `ASSISTANT_ENV=test SUNDAY_TEST_SOURCE=/path/to/Sunday python -m pytest tst/sunday*_test.py` with OpenSSL installed for the local HTTPS contract test. It uses a temporary database and a local certificate.
+Sunday handles tracking, coaching and program changes. Bunny Man can plan around a workout or a meal when asked, including as part of a saved morning routine. Opening a morning review alone fetches no fitness data. The tool log records the lookup and its status without the query or results. Replies using Sunday remain in chat and are excluded from the memory worker’s reply excerpts and history searches.
+
+After a successful Sunday read, Bunny Man blocks direct record saves for the rest of that turn. Your own statements still go through normal memory processing. Disconnect in Bunny Man to remove the saved key. Revoke or replace it in Sunday to stop access everywhere.
+
+Apply the Sunday credential migration before updating the gateway, worker and app catalog. Run `ASSISTANT_ENV=test SUNDAY_TEST_SOURCE=/path/to/Sunday python -m pytest tst/sunday*_test.py` with OpenSSL installed for the local HTTPS contract test. It uses a temporary database, a local certificate and an in-memory credential store.
 
 ## Connection architecture
 

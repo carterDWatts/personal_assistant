@@ -94,10 +94,20 @@ export async function connection(config: Config, user: string, input: any, fetch
   if (input.action === 'connection_token') {
     if (!Object.hasOwn(providers,provider) || typeof args.token !== 'string' || !args.token.trim() || args.token.length>8192) throw new Error('invalid_request');
     const token = args.token.trim(), details=providers[provider];
-    const result = await fetcher(details.url,{headers:{Authorization:`Bearer ${token}`, ...details.headers},redirect:'error',signal:AbortSignal.timeout(10000)});
+    const sunday = provider === 'sunday';
+    if (sunday && !/^sun_read_v1_[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('connection_rejected');
+    const headers: Record<string, string> = {Authorization:`Bearer ${token}`, ...details.headers};
+    if (sunday) headers['Content-Type'] = 'application/json';
+    const result = await fetcher(details.url, {
+      headers, redirect:'error', signal:AbortSignal.timeout(10000),
+      ...(sunday && {method:'POST', body:JSON.stringify({action:'schema'})}),
+    });
     if (!result.ok) throw new Error('connection_rejected');
     const data = await result.json();
-    const account = String(data.login || data.name || provider).slice(0,200);
+    if (sunday && (data?.version !== 1 || !Array.isArray(data.data?.tables?.daily_metrics))) {
+      throw new Error('connection_rejected');
+    }
+    const account = sunday ? 'Sunday' : String(data.login || data.name || provider).slice(0,200);
     await store(config,user,input.device_id,'save',{slot:name,ciphertext:await seal(config,token,`${user}:${name}`),metadata:{account}},fetcher);
     return {account};
   }

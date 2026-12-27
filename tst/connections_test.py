@@ -11,6 +11,7 @@ class connections_test(unittest.IsolatedAsyncioTestCase):
         cases = {'google_task_lists': ({}, 'google_tasks'), 'google_drive_search': ({}, 'google_drive'),
                  'google_contacts_search': ({'query': 'Ada'}, 'google_contacts'),
                  'todoist_tasks': ({}, 'todoist_connect'), 'notion_search': ({}, 'notion_connect'),
+                 'sunday_today': ({}, 'sunday_connect'),
                  'github_issues': ({'query': 'assignee:@me is:open'}, 'github_connect')}
         with patch.object(google, '_credentials', return_value=None), patch.object(accounts.keyring, 'get_password', return_value=None), \
              patch.object(google, 'AuthorizedSession') as google_http, patch.object(accounts.requests, 'request') as service_http:

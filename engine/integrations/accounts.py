@@ -62,6 +62,8 @@ def _request(provider, path, *, params=None, body=None, token=None, method=None)
         with requests.request(method or ("POST" if body is not None else "GET"), base + path,
                               headers=headers, params=params, json=body, timeout=10,
                               allow_redirects=False, stream=True) as response:
+            if provider == "sunday" and response.status_code == 400:
+                raise ToolError("Sunday rejected this read. Check sunday_schema and narrow the request.")
             if response.status_code == 401:
                 if provider == 'notion' and saved_access:
                     from engine.integrations.oauth import access_token
@@ -86,10 +88,11 @@ def _request(provider, path, *, params=None, body=None, token=None, method=None)
                 raise ToolError(f"{label} is rate-limiting requests. Try again later.")
             if not 200 <= response.status_code < 300:
                 raise ToolError(f"{label} could not complete the request. Try again later.")
+            limit = 100_000 if provider == "sunday" else 512_000
             data = bytearray()
             for chunk in response.iter_content(8192):
                 data.extend(chunk)
-                if len(data) > 512000:
+                if len(data) > limit:
                     raise ToolError("Too much data. Narrow the search or read a smaller page.")
             return json.loads(data) if data else None
     except requests.RequestException:
@@ -109,7 +112,11 @@ def connect(provider, token):
         raise ToolError("Paste the access token into the secure field.")
     token = token.strip()
     with _LOCK:
-        _request(provider, PROVIDERS[provider][2], token=token)
+        if provider == "sunday":
+            from engine.integrations.sunday import verify
+            verify(token)
+        else:
+            _request(provider, PROVIDERS[provider][2], token=token)
         keyring.set_password(SERVICE, account, token)
     return status()
 

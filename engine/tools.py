@@ -25,6 +25,7 @@ class ToolSpec:
     description: str
     schema: dict
     fn: object  # async (args: dict) -> object
+    reference_only: bool = False  # Use in this answer without storing the request or result.
 
 
 READ_TOOLS = frozenset({"map_search", "entity_view", "fact_history", "plans_list", "plan_history", "conversation_history", "context_import_search", "reminders_list", "attention_list", "records_read", "records_totals"})
@@ -90,6 +91,7 @@ class Tools:
         self.source = source
         self.observed_at = None
         self.message_id = None  # the transcript message currently being answered
+        self.reference_read = False
 
     # --- provenance ------------------------------------------------------------
 
@@ -181,10 +183,11 @@ class Tools:
         return self.map.rows(
             "select id, conversation_id, role, content, created_at, payload->'images' as images from memory.messages"
             " where role in ('user','assistant') and content is not null"
+            " and (%s or payload->>'reference_only' is distinct from 'true')"
             " and (%s::bigint is null or id < %s::bigint) and content ilike %s"
             " and (%s::date is null or created_at >= %s::date) and (%s::date is null or created_at < %s::date+1)"
             " order by id desc limit %s",
-            (args.get("before_id"), args.get("before_id"), "%" + args.get("query", "") + "%",
+            (self.device != 'memory-worker', args.get("before_id"), args.get("before_id"), "%" + args.get("query", "") + "%",
              args.get('from_day'),args.get('from_day'),args.get('to_day'),args.get('to_day'),args.get("limit", 30)))
 
     # --- entities and registries --------------------------------------------------

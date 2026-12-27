@@ -641,6 +641,12 @@ struct TokenForm: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 Text(Service.instructions(provider)).font(.callout).foregroundStyle(palette.muted).fixedSize(horizontal: false, vertical: true)
+                if let setup = IntegrationCatalog.find(provider), let url = URL(string: setup.setupURL),
+                   url.scheme == "https" {
+                    Link(destination: url) {
+                        Label("Open \(setup.name)", systemImage: "arrow.up.right.square")
+                    }
+                }
                 SecureField("Token", text: $token).textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
                     .font(.body.monospaced()).foregroundStyle(palette.ink).tint(palette.accent)
                     .padding(12).background(palette.surface).overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.line, lineWidth: 0.7))

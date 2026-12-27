@@ -242,8 +242,9 @@ func isoDate(_ date: Date) -> String {
     private var linked: [String: [String]] = [:]
 
     func connections() async throws -> [[String: Any]] {
-        ["google", "todoist", "notion", "github", "plaid"].map { provider in
-            ["id": provider, "kind": IntegrationCatalog.find(provider)?.auth ?? "unavailable",
+        IntegrationCatalog.providers.map { definition in
+            let provider = definition.id
+            return ["id": provider, "kind": definition.auth,
              "configured": !(provider == "notion" && ProcessInfo.processInfo.arguments.contains("--connection-unconfigured")),
              "state": (linked[provider] ?? []).isEmpty ? "absent" : "connected", "grants": linked[provider] ?? [],
              "account": (linked[provider] ?? []).isEmpty ? nil : "sample account"] as [String: Any]

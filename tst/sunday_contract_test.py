@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from engine import config
-from engine.integrations import read_specs
+from engine.integrations import accounts, read_specs
 from engine.tools import run
 
 
@@ -40,15 +40,27 @@ class SundayContract(unittest.TestCase):
             session = server.auth.login({'token': server.auth.issue('pair')}, 'pair')
             def manage(mode):
                 return server.auth.bunny_access(session, {'mode': mode, 'account_id': 'owner'})
-            env = {'ASSISTANT_TEST_SUNDAY_ORIGIN': 'https://127.0.0.1:' + str(server.server_port),
-                   'ASSISTANT_TEST_SUNDAY_READ_KEY': manage('issue')['key'], 'SSL_CERT_FILE': str(certificate),
-                   'NO_PROXY': '127.0.0.1'}
-            with patch.object(config, 'ENV', 'test'), patch.dict(os.environ, env):
+            name, base, path = accounts.PROVIDERS['sunday']
+            local = base.replace('https://sunday.carterwatts.xyz', f'https://127.0.0.1:{server.server_port}')
+            self.assertTrue(local.startswith('https://127.0.0.1:'))
+            env = {'REQUESTS_CA_BUNDLE': str(certificate), 'NO_PROXY': '127.0.0.1'}
+            saved = {}
+            with (patch.object(config, 'ENV', 'test'), patch.dict(os.environ, env),
+                  patch.dict(accounts.PROVIDERS, sunday=(name, local, path)),
+                  patch.object(accounts, 'status', return_value={}),
+                  patch.object(accounts.keyring, 'get_password', side_effect=lambda s, a: saved.get((s, a))),
+                  patch.object(accounts.keyring, 'set_password', side_effect=lambda s, a, k: saved.update({(s, a): k}))):
                 tools = {spec.name: spec for spec in read_specs()}
                 def call(name, **args):
                     text, failed = asyncio.run(run(tools['sunday_' + name], args))
                     self.assertFalse(failed, text)
                     return json.loads(text)['data']
+                def needs_connection():
+                    text, failed = asyncio.run(run(tools['sunday_today'], {}))
+                    self.assertTrue(failed)
+                    self.assertEqual(json.loads(text)['connection_action'], 'sunday_connect')
+                needs_connection()
+                accounts.connect('sunday', manage('issue')['key'])
                 self.assertEqual(call('today')['nutrition']['logged_calories'], 0)
                 store.dispatch('food_log', {'request_id': 'synthetic', 'event_id': 'breakfast',
                                'description': 'Oats', 'calories': 355, 'protein_g': 12})
@@ -57,5 +69,9 @@ class SundayContract(unittest.TestCase):
                 self.assertEqual(call('query', sql='SELECT sum(calories) FROM daily_metrics')['rows'], [[355]])
                 self.assertTrue(asyncio.run(run(tools['sunday_query'], {'sql': 'DELETE FROM daily_metrics'}))[1])
                 self.assertEqual(call('today')['nutrition']['logged_calories'], 355)
+                replacement = manage('issue')['key']
+                needs_connection()
+                accounts.connect('sunday', replacement)
+                self.assertEqual(call('today')['nutrition']['logged_calories'], 355)
                 manage('revoke')
-                self.assertTrue(asyncio.run(run(tools['sunday_today'], {}))[1])
+                needs_connection()

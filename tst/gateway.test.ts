@@ -179,6 +179,44 @@ test('revoked connections cannot contact providers and rejected tokens are not s
 });
 
 import { accountCallback, unseal } from '../supabase/functions/assistant/connections.ts';
+
+test('Sunday verifies its read-only key against the schema and stores only encrypted access', async () => {
+  const token = 'sun_read_v1_' + 'A'.repeat(43);
+  let saved: any, requests = 0;
+  let response = Response.json({version:1, data:{tables:{daily_metrics:['day']}}});
+  const fetcher: typeof fetch = async (url, options) => {
+    if (String(url).startsWith(config.url + '/')) {
+      const rpc = JSON.parse(String(options?.body));
+      if (rpc.p_action === 'list') return Response.json([]);
+      assert.equal(rpc.p_action, 'save');
+      saved = rpc.p_args;
+      return Response.json({});
+    }
+    requests++;
+    assert.equal(String(url), 'https://sunday.carterwatts.xyz/api/bunny/v1/read');
+    assert.equal(options?.redirect, 'error');
+    assert.equal(options?.method, 'POST');
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token);
+    assert.deepEqual(JSON.parse(String(options?.body)), {action:'schema'});
+    return response;
+  };
+  const link = (key: string) => connection(connectedConfig, owner, {
+    device_id:device, action:'connection_token', args:{provider:'sunday', token:key},
+  }, fetcher);
+  await assert.rejects(link('general-agent-key'), /connection_rejected/);
+  assert.equal(requests, 0);
+  assert.deepEqual(await link(token), {account:'Sunday'});
+  assert.equal(saved.slot, 'sunday');
+  assert.deepEqual(saved.metadata, {account:'Sunday'});
+  assert.ok(!JSON.stringify(saved).includes(token));
+  assert.equal(await unseal(connectedConfig, saved.ciphertext, owner + ':sunday'), token);
+  saved = undefined;
+  for (const bad of [Response.json({}, {status:401}), Response.json({version:2}), Response.json({login:'other'})]) {
+    response = bad;
+    await assert.rejects(link(token), /connection_rejected/);
+    assert.equal(saved, undefined);
+  }
+});
 for (const provider of ['github','supabase','spotify','notion'] as const) {
   test(`${provider} account sign-in binds PKCE, provider, owner and device`, async () => {
     const settings={...connectedConfig,oauthApps:{...connectedConfig.oauthApps,github:{id:'github-client',secret:'github-secret'},supabase:{id:'supabase-client',secret:'supabase-secret'},spotify:{id:'spotify-client'},notion:{id:'notion-client',secret:'notion-secret'}}};
@@ -258,7 +296,7 @@ test('connection listing distinguishes saved access from configured sign-in', as
 });
 
 test('missing registrations and token-only services never create an OAuth intent', async () => {
-  for (const provider of ['github','supabase','todoist','notion','unregistered']) {
+  for (const provider of ['github','supabase','todoist','sunday','notion','unregistered']) {
     const actions: string[] = [];
     await assert.rejects(connection(connectedConfig,owner,{action:'connection_start',device_id:device,args:{provider}},async (_url,options) => {
       actions.push(JSON.parse(String(options?.body)).p_action);

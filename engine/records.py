@@ -11,6 +11,8 @@ class Records:
     def __init__(self, tools): self.tools=tools; self.map=tools.map
 
     async def save(self,args):
+        if self.tools.reference_read:
+            raise ToolError('Keep linked records in their source app. User-provided details are processed separately.')
         message=self.map.row('select role,payload,created_at from memory.messages where id=%s',(self.tools.message_id,))
         if not message or (message['payload'] or {}).get('external') or message['role'] not in ('user','system'):
             raise ToolError('A record requires user-provided evidence, not an assistant suggestion.')
