@@ -3,17 +3,15 @@ import XCTest
 final class EmailReviewTests: XCTestCase {
     func testQuietMorningContinuesWithoutAnotherMessage() {
         let app = XCUIApplication()
-        app.launchArguments = ["--sample", "-draft", ""]
+        app.launchArguments = ["--sample", "--morning-pause", "-draft", ""]
+        app.launchEnvironment["SAMPLE_REPLY"] = "Ready when you are."
         app.launch()
-        let menu = app.buttons["More options"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 15))
-        menu.tap()
-        let start = app.buttons["Start morning"]
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
-        start.tap()
-        let first = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Morning. Nothing")).firstMatch
+        app.composerInput.tap()
+        app.composerInput.typeText("Start my morning routine")
+        app.buttons["Send message"].tap()
+        let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Morning. Nothing")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 6))
-        let next = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "That fits.")).firstMatch
+        let next = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "That fits.")).firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 32))
     }
 
@@ -331,6 +329,7 @@ final class EmailReviewTests: XCTestCase {
         let more = app.buttons["More options"]
         XCTAssertTrue(more.waitForExistence(timeout: 15))
         more.tap()
+        app.buttons["Settings"].tap()
         app.buttons["Connections"].tap()
         let sunday = app.staticTexts["Sunday"]
         XCTAssertTrue(sunday.waitForExistence(timeout: 5))

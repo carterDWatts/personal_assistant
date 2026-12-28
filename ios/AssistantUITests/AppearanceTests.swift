@@ -99,7 +99,70 @@ final class AppearanceTests: XCTestCase {
         calendar.tap()
         XCTAssertTrue(app.buttons["Day options"].waitForExistence(timeout: 5))
         app.buttons["Day options"].tap()
-        XCTAssertTrue(app.buttons["Start morning"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Review day"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Start morning"].exists)
+    }
+
+    func testAccountActionsStayInSettings() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample"]
+        app.launch()
+        app.buttons["More options"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        for title in ["Connections", "Import context", "Sign out", "Start morning"] {
+            XCTAssertFalse(app.buttons[title].exists, title)
+        }
+        XCTAssertTrue(app.buttons["Record or import conversation"].exists)
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Connections"].waitForExistence(timeout: 5))
+        app.buttons["Import context"].tap()
+        XCTAssertTrue(app.staticTexts["Give me context"].waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
+    func testCalendarTableFitsAcrossChatAndKeepsProseIndented() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample"]
+        app.launchEnvironment["SAMPLE_REPLY"] = """
+        | Calendar | What goes there |
+        | --- | --- |
+        | **Main** | Work and admin |
+        | **Recruiting** | Interviews and recruiter follow-ups |
+        | **Fitness** | Gym, sauna and workouts |
+        | **Projects & Hobbies** | App development and creative time |
+        | **Personal** | Social plans, outings and downtime |
+
+        Here is the breakdown.
+        """
+        app.launch()
+        let left = app.staticTexts["Calendar"]
+        let right = app.staticTexts["Interviews and recruiter follow-ups"]
+        XCTAssertTrue(right.waitForExistence(timeout: 8))
+        let prose = app.staticTexts["Here is the breakdown."]
+        XCTAssertFalse(app.scrollViews["Reply table"].exists)
+        XCTAssertLessThan(left.frame.minX, prose.frame.minX)
+        XCTAssertGreaterThanOrEqual(left.frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(right.frame.maxX, app.frame.maxX)
+        XCTAssertGreaterThan(right.frame.height, left.frame.height)
+        XCTAssertLessThan(right.frame.maxY, app.staticTexts["Fitness"].frame.minY)
+        XCTAssertLessThan(app.staticTexts["Social plans, outings and downtime"].frame.maxY, prose.frame.minY)
+        snapshot(app, "Calendar table")
+    }
+
+    func testReplyImageUsesBothGutters() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample"]
+        app.launchEnvironment["SAMPLE_REPLY"] = "Here's the chart."
+        let image = try XCTUnwrap(UIImage(systemName: "chart.bar.xaxis")?.pngData())
+        app.launchEnvironment["SAMPLE_REPLY_PNG"] = image.base64EncodedString()
+        app.launch()
+        let photo = app.buttons["Open photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        let paragraph = app.staticTexts["Here's the chart."]
+        XCTAssertLessThan(photo.frame.minX, paragraph.frame.minX)
+        XCTAssertGreaterThan(photo.frame.width, app.frame.width * 0.88)
+        XCTAssertLessThanOrEqual(photo.frame.maxX, app.frame.maxX)
     }
 
     func testWideReplyTableScrollsIndependentlyOfChat() {
@@ -124,6 +187,8 @@ final class AppearanceTests: XCTestCase {
         let paragraph = app.staticTexts["The express is faster."]
         let original = paragraph.frame
         let table = app.scrollViews["Reply table"]
+        XCTAssertLessThan(table.frame.minX, original.minX)
+        XCTAssertLessThanOrEqual(table.frame.maxX, app.frame.maxX)
         table.swipeLeft()
         XCTAssertTrue(app.staticTexts["$12"].isHittable)
         let station = app.staticTexts["Central Station, on the lower level next to the bus terminal"]

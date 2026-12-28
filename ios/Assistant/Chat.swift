@@ -480,11 +480,6 @@ func plain(_ value: Any?) -> String {
         clearNotificationDiscussion()
     }
 
-    func startMorning() {
-        guard connected, !busy else { return }
-        submit("", mode: "morning")
-    }
-
     func startReview() {
         guard connected, !busy else { return }
         submit("", mode: "review")

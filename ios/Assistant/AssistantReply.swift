@@ -85,8 +85,12 @@ struct AssistantReply: View {
                 switch blocks[index] {
                 case .prose(let paragraph):
                     Text(inlineMarkdown(paragraph)).font(.body).lineSpacing(5)
+                        .padding(.leading, 32).padding(.trailing, 12)
                 case .table(let table):
                     ReplyTableView(table: table, palette: palette)
+                        // Use the message gutters. Leave room above a leading table for the bunny.
+                        .padding(.horizontal, -8)
+                        .padding(.top, index == 0 ? 32 : 0)
                 }
             }
         }
@@ -96,38 +100,54 @@ struct AssistantReply: View {
 private struct ReplyTableView: View {
     let table: ReplyTable
     let palette: Palette
+    @ScaledMetric(relativeTo: .subheadline) private var minimumColumn: CGFloat = 84
     @ScaledMetric(relativeTo: .subheadline) private var columnLimit: CGFloat = 210
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                ForEach(table.rows.indices, id: \.self) { row in
-                    if row > 0 {
-                        Divider().gridCellUnsizedAxes(.horizontal)
-                    }
-                    GridRow {
-                        ForEach(table.columns.indices, id: \.self) { column in
-                            let alignment = table.columns[column].alignment
-                            let horizontal: HorizontalAlignment = alignment == .right ? .trailing : alignment == .center ? .center : .leading
-                            WrappingCell(limit: columnLimit) {
-                                Text(table.rows[row][column])
-                                    .fontWeight(row == 0 ? .semibold : nil)
-                                    .multilineTextAlignment(alignment == .right ? .trailing : alignment == .center ? .center : .leading)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: row == 0 ? .infinity : nil,
-                                   alignment: Alignment(horizontal: horizontal, vertical: .top))
-                            .padding(.horizontal, 12).padding(.vertical, 9)
-                        }
-                    }
-                    .background(row == 0 ? palette.surface : Color.clear)
-                }
+        Group {
+            if table.columns.count <= 2 || width >= minimumColumn * CGFloat(table.columns.count) {
+                grid(fitted: true)
+            } else {
+                ScrollView(.horizontal) { grid(fitted: false) }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .scrollIndicatorsFlash(onAppear: true)
+                    .accessibilityIdentifier("Reply table")
             }
-            .font(.subheadline.monospacedDigit())
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.line, lineWidth: 1))
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .accessibilityIdentifier("Reply table")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func grid(fitted: Bool) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(table.rows.indices, id: \.self) { row in
+                if row > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
+                GridRow {
+                    ForEach(table.columns.indices, id: \.self) { column in
+                        let alignment = table.columns[column].alignment
+                        let horizontal: HorizontalAlignment = alignment == .right ? .trailing : alignment == .center ? .center : .leading
+                        let cell = Text(table.rows[row][column])
+                            .fontWeight(row == 0 ? .semibold : nil)
+                            .multilineTextAlignment(alignment == .right ? .trailing : alignment == .center ? .center : .leading)
+                        Group {
+                            if fitted {
+                                cell.fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                WrappingCell(limit: columnLimit) { cell }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: row == 0 ? .infinity : nil,
+                               alignment: Alignment(horizontal: horizontal, vertical: .top))
+                        .padding(9)
+                    }
+                }
+                .background(row == 0 ? palette.surface : Color.clear)
+            }
+        }
+        .font(.subheadline.monospacedDigit())
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.line, lineWidth: 1))
     }
 }
 

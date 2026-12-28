@@ -121,20 +121,21 @@ struct PendingImageStrip: View {
 struct MessageImages: View {
     let ids: [String]
     var alignment: Alignment = .leading
+    #if os(iOS)
+    var bounds = CGSize(width: 246, height: 204)
+    #else
+    var bounds = CGSize(width: 340, height: 300)
+    #endif
     let load: (String) async throws -> URL
     var body: some View {
-        ForEach(ids, id: \.self) { id in StoredImage(id: id, alignment: alignment, load: load) }
+        ForEach(ids, id: \.self) { id in StoredImage(id: id, alignment: alignment, bounds: bounds, load: load) }
     }
 }
 private struct StoredImage: View {
     let id: String
     let alignment: Alignment
+    let bounds: CGSize
     let load: (String) async throws -> URL
-    #if os(iOS)
-    private let bounds = CGSize(width: 246, height: 204)
-    #else
-    private let bounds = CGSize(width: 340, height: 300)
-    #endif
     @State private var url: URL?
     @State private var error = false
     @State private var enlarged = false

@@ -122,11 +122,8 @@ struct DayPanel: View {
 
     private var actions: some View {
         Menu {
-            Section {
-                Button("Start morning", systemImage: "sun.horizon") { chat.startMorning(); dismiss() }
-                Button("Review day", systemImage: "checklist") { chat.startReview(); dismiss() }
-                    .disabled(!chat.draft.isEmpty)
-            }.disabled(!chat.connected || chat.busy)
+            Button("Review day", systemImage: "checklist") { chat.startReview(); dismiss() }
+                .disabled(!chat.connected || chat.busy || !chat.draft.isEmpty)
             if !chat.attention.isEmpty {
                 Button("What I noticed", systemImage: "lightbulb") { showNotices = true }
             }

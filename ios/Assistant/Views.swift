@@ -58,10 +58,9 @@ struct MessageRow: View, Equatable {
                         }
             }
         } else {
-            HStack(alignment: .top, spacing: 10) {
-                Mark(palette: palette).frame(width: 22, height: 22).padding(.top, 2)
+            Group {
                 if message.pending && message.text.isEmpty {
-                    ThinkingDots(color: palette.accent)
+                    ThinkingDots(color: palette.accent).padding(.leading, 32)
                 } else {
                     AssistantReply(text: message.text, palette: palette)
                         .foregroundStyle(palette.ink)
@@ -71,7 +70,11 @@ struct MessageRow: View, Equatable {
                             if message.reference != nil { Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply?() } }
                         }
                 }
-            }.padding(.trailing, 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                Mark(palette: palette).frame(width: 22, height: 22).padding(.top, 2)
+            }
         }
     }
 }
@@ -231,6 +234,8 @@ private struct LiveTranscript: View {
 struct SettingsView: View {
     @ObservedObject var chat: Chat
     let palette: Palette
+    let signOut: (() -> Void)?
+    @State private var showImport = false
     @AppStorage("voice") private var voice = ""
     @AppStorage("hostedVoice") private var hostedVoice = ""
     @AppStorage("onDeviceRecognition") private var onDevice = true
@@ -247,6 +252,16 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section("Appearance") { AppearancePicker().pickerStyle(.segmented) }
+                Section {
+                    NavigationLink {
+                        ConnectionsView(chat: chat, palette: palette)
+                    } label: {
+                        Label("Connections", systemImage: "link")
+                    }
+                    Button { showImport = true } label: {
+                        Label { Text("Import context").foregroundStyle(palette.ink) } icon: { Image(systemName: "doc.badge.plus") }
+                    }
+                }
                 Section("Model") {
                     Picker("Model", selection: $chat.selectedModel) {
                         Text("Host default").tag("")
@@ -305,11 +320,20 @@ struct SettingsView: View {
                     LabeledContent("Version", value: appVersion)
                     LabeledContent("Build", value: appBuild)
                 }
+                if let signOut {
+                    Section {
+                        Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(palette.background)
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showImport) {
+                ContextImportView(upload: chat.importPart, refresh: chat.imports,
+                                  runtime: chat.selectedModel.hasPrefix("claude-agent-sdk/") ? "claude-agent-sdk" : "codex")
+            }
         }.tint(palette.accent)
     }
 }
@@ -375,8 +399,7 @@ struct ConversationView: View {
     @ObservedObject private var account = Account.shared
     @State private var showDay = false
     @State private var showSettings = false
-    @State private var showConnections = false
-    @State private var showImport = false
+    @State private var signOutAfterSettings = false
     @State private var showMeetings = false
     @State private var showMoney = false
     @State private var typing = false
@@ -426,10 +449,16 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $chat.showInbox) { MessageInbox(palette: palette, request: chat.inboxRequest, open: chat.openInbox) }
         .sheet(isPresented: $chat.showEmailDrafts) { EmailDraftsView(initialID: chat.emailDraftID, request: chat.emailRequest) }
-        .sheet(isPresented: $showSettings) { SettingsView(chat: chat, palette: palette) }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            // Present sign-in only once Settings is out of the way.
+            if signOutAfterSettings { signOutAfterSettings = false; account.signOut() }
+        }) {
+            SettingsView(chat: chat, palette: palette, signOut: account.signedIn ? {
+                signOutAfterSettings = true
+                showSettings = false
+            } : nil)
+        }
         .sheet(isPresented: $showMeetings) { MeetingView(library: chat.meetings, capture: chat.meetingCapture, runtime: chat.selectedModel.hasPrefix("claude-agent-sdk/") ? "claude-agent-sdk" : "codex", beforeRecording: chat.prepareMeeting) }
-        .sheet(isPresented: $showImport) { ContextImportView(upload: chat.importPart, refresh: chat.imports, runtime: chat.selectedModel.hasPrefix("claude-agent-sdk/") ? "claude-agent-sdk" : "codex") }
-        .sheet(isPresented: $showConnections) { ConnectionsView(chat: chat, palette: palette) }
         .sheet(isPresented: Binding(get: { chat.tokenForm != nil }, set: { if !$0 { chat.tokenForm = nil } })) {
             if let provider = chat.tokenForm { TokenForm(chat: chat, provider: provider, palette: palette) }
         }
@@ -442,7 +471,7 @@ struct ConversationView: View {
         .onChange(of: phase) { _, now in chat.foreground(now == .active) }
         .task {
             while !Task.isCancelled {
-                if phase == .active && !showSettings && !showConnections && !showImport && !chat.showInbox { await chat.receiveWorkUpdates() }
+                if phase == .active && !showSettings && !chat.showInbox { await chat.receiveWorkUpdates() }
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }
         }
@@ -485,13 +514,9 @@ struct ConversationView: View {
             Button("Clear", systemImage: "eraser") { chat.draft = ""; chat.connect(clear: true) }.disabled(!chat.connected || chat.busy)
             Button("Money", systemImage: "creditcard") { showMoney = true }
             Button("Focus timer", systemImage: "timer") { focusTimer.refresh(); focusTimer.presented = true }
-            Button("Start morning", systemImage: "sun.horizon") { chat.startMorning() }.disabled(!chat.connected || chat.busy)
             Button("Record or import conversation", systemImage: "waveform") { showMeetings = true }
-            Button("Import context", systemImage: "doc.badge.plus") { showImport = true }
-            Button("Connections", systemImage: "link") { showConnections = true }
             Button("Settings", systemImage: "gearshape") { showSettings = true }
             if !chat.connected && !chat.busy { Button("Reconnect", systemImage: "arrow.clockwise") { chat.connect() } }
-            if account.signedIn { Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { account.signOut() } }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
@@ -518,8 +543,9 @@ struct ConversationView: View {
                                 .equatable()
                         }
                         if message.role != "user" {
-                            MessageImages(ids: message.images, load: chat.imageURL)
-                                .padding(.leading, 32)
+                            MessageImages(ids: message.images, alignment: .center,
+                                          bounds: CGSize(width: CGFloat.infinity, height: 360), load: chat.imageURL)
+                                .padding(.horizontal, -8)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: message.role == "user" ? .trailing : .leading)
@@ -667,43 +693,39 @@ struct ConnectionsView: View {
     let palette: Palette
     @State private var working: String? = nil
     @State private var problem = ""
-    @Environment(\.dismiss) private var dismiss
     @State private var tokenProvider: String?
     private func connection(_ provider: String) -> Connection? { chat.connections.first { $0.id == provider } }
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(Service.grants, id: \.self) { grant in
-                        let linked = connection("google")?.grants.contains(grant) == true
-                        row(Service.name("google", grant: grant), linked: linked, configured: connection("google")?.configured ?? false, key: "google/" + grant) {
-                            if linked { chat.disconnect("google", grant: grant) } else { authorize("google", grant) }
-                        }
+        List {
+            Section {
+                ForEach(Service.grants, id: \.self) { grant in
+                    let linked = connection("google")?.grants.contains(grant) == true
+                    row(Service.name("google", grant: grant), linked: linked, configured: connection("google")?.configured ?? false, key: "google/" + grant) {
+                        if linked { chat.disconnect("google", grant: grant) } else { authorize("google", grant) }
                     }
-                } header: { Text("Google") } footer: { Text(connection("google")?.account.map { "Signed in as \($0)." } ?? "Each permission is approved separately.") }
-                Section {
-                    ForEach(IntegrationCatalog.accounts.map(\.id), id: \.self) { provider in
-                        let linked = connection(provider)?.state == "connected"
-                        row(Service.name(provider), linked: linked, configured: connection(provider)?.configured ?? false, key: provider) {
-                            if linked { chat.disconnect(provider) } else if Service.usesToken(provider) { tokenProvider = provider } else { authorize(provider, nil) }
-                        }
+                }
+            } header: { Text("Google") } footer: { Text(connection("google")?.account.map { "Signed in as \($0)." } ?? "Each permission is approved separately.") }
+            Section {
+                ForEach(IntegrationCatalog.accounts.map(\.id), id: \.self) { provider in
+                    let linked = connection(provider)?.state == "connected"
+                    row(Service.name(provider), linked: linked, configured: connection(provider)?.configured ?? false, key: provider) {
+                        if linked { chat.disconnect(provider) } else if Service.usesToken(provider) { tokenProvider = provider } else { authorize(provider, nil) }
                     }
-                    if connection("plaid")?.state == "connected" {
-                        Button("Connect another bank") { authorize("plaid", nil) }.disabled(working != nil)
-                    }
-                } header: { Text("Apps") } footer: { Text("Each service uses its supported sign-in or secure setup flow. Disconnect removes the saved connection.") }
-                if !chat.connectionError.isEmpty { Section { Text(chat.connectionError).font(.caption).foregroundStyle(Color.orange) } }
-                if !problem.isEmpty { Section { Text(problem).font(.caption).foregroundStyle(Color.orange) } }
-            }
-            .scrollContentBackground(.hidden)
-            .background(palette.background)
-            .sheet(isPresented: Binding(get: { tokenProvider != nil }, set: { if !$0 { tokenProvider = nil } })) {
-                if let provider = tokenProvider { TokenForm(chat: chat, provider: provider, palette: palette) }
-            }
-            .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { chat.refreshConnections() }
-        }.tint(palette.accent)
+                }
+                if connection("plaid")?.state == "connected" {
+                    Button("Connect another bank") { authorize("plaid", nil) }.disabled(working != nil)
+                }
+            } header: { Text("Apps") } footer: { Text("Each service uses its supported sign-in or secure setup flow. Disconnect removes the saved connection.") }
+            if !chat.connectionError.isEmpty { Section { Text(chat.connectionError).font(.caption).foregroundStyle(Color.orange) } }
+            if !problem.isEmpty { Section { Text(problem).font(.caption).foregroundStyle(Color.orange) } }
+        }
+        .scrollContentBackground(.hidden)
+        .background(palette.background)
+        .sheet(isPresented: Binding(get: { tokenProvider != nil }, set: { if !$0 { tokenProvider = nil } })) {
+            if let provider = tokenProvider { TokenForm(chat: chat, provider: provider, palette: palette) }
+        }
+        .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
+        .onAppear { chat.refreshConnections() }
     }
 
     private func row(_ name: String, linked: Bool, configured: Bool, key: String, action: @escaping () -> Void) -> some View {

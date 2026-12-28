@@ -142,6 +142,10 @@ func isoDate(_ date: Date) -> String {
                        ["role": "assistant", "content": "Got it, level two. I’ll remember that.", "created_at": isoDate(yesterday)],
                        ["role": "user", "content": "What should I get done before lunch?", "created_at": isoDate(Date())],
                        ["role": "assistant", "content": ProcessInfo.processInfo.environment["SAMPLE_REPLY"] ?? Self.answers[0], "created_at": isoDate(Date())]]
+            if let data = ProcessInfo.processInfo.environment["SAMPLE_REPLY_PNG"] {
+                samplePhotos["preview"] = URL(string: "data:image/png;base64," + data)
+                history[history.count - 1]["payload"] = ["images": ["preview"]]
+            }
             if ProcessInfo.processInfo.arguments.contains("--scroll-stress") {
                 history = (0..<50).map { index in
                     ["role": index.isMultiple(of: 2) ? "user" : "assistant",
@@ -224,7 +228,9 @@ func isoDate(_ date: Date) -> String {
             }
             watchBusy = false
             history.append(["role": "assistant", "content": spoken, "created_at": isoDate(Date()), "payload": ["email_drafts": isEmail ? ["sample-draft"] : []]])
-            if mode == "morning", !Task.isCancelled { emit(["type": "morning_pause", "turn_id": turnID]) }
+            if mode == "talk", ProcessInfo.processInfo.arguments.contains("--morning-pause"), !Task.isCancelled {
+                emit(["type": "morning_pause", "turn_id": turnID])
+            }
             emit(["type": "end", "turn_id": turnID])
             emit(["type": "ready"])
             emit(map())
