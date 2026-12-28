@@ -2,6 +2,78 @@ import XCTest
 import UIKit
 
 final class AppearanceTests: XCTestCase {
+    func testFailedCalendarSyncDoesNotShowAFreeDay() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample"]
+        app.launchEnvironment["SAMPLE_DAY"] = #"{"calendar":{"error":"Calendar sync failed","calendars":[{"events":[]}]}}"#
+        app.launch()
+        app.buttons["Open calendar"].tap()
+        XCTAssertTrue(app.staticTexts["Calendar sync failed"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No events scheduled"].exists)
+    }
+
+    func testDaySheetShowsOneListAtATime() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample", "-draft", ""]
+        let calendar = Calendar.current
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())))
+        let iso = ISO8601DateFormatter()
+        var events = ["Design review", "Lunch with Sam", "Project check-in", "Pick up the prints"].enumerated().map { index, title in
+            let start = tomorrow.addingTimeInterval(Double(10 + 2 * index) * 3600)
+            return ["id": String(index), "summary": title, "start": ["dateTime": iso.string(from: start)],
+                    "end": ["dateTime": iso.string(from: start.addingTimeInterval(1800))]] as [String: Any]
+        }
+        events.append(["id": "cancelled", "summary": "Cancelled meeting", "status": "cancelled",
+                       "start": ["dateTime": iso.string(from: tomorrow.addingTimeInterval(-3600))],
+                       "end": ["dateTime": iso.string(from: tomorrow)]])
+        let sample: [String: Any] = [
+            "calendar": ["calendars": [["calendar": "Personal", "events": events]], "fetched_at": iso.string(from: Date())],
+            "reminders": [["id": "1", "title": "Return the keys", "context": "Front desk"]],
+            "plans": [["id": "1", "section": "current", "item": "Finish the book"],
+                      ["id": "2", "section": "review", "item": "Check the itinerary"]]
+        ]
+        app.launchEnvironment["SAMPLE_DAY"] = String(decoding: try JSONSerialization.data(withJSONObject: sample), as: UTF8.self)
+        app.launch()
+        app.buttons["Open calendar"].tap()
+        let next = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Design review'")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["No events scheduled"].exists)
+        XCTAssertFalse(app.staticTexts["Earlier today"].exists)
+        XCTAssertFalse(app.staticTexts["Finish the book"].exists)
+        XCTAssertFalse(app.buttons["Start morning"].exists)
+        snapshot(app, "Free day")
+        next.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Lunch with Sam'")).firstMatch.waitForExistence(timeout: 4))
+        snapshot(app, "Busy day")
+        app.segmentedControls.buttons["Reminders"].tap()
+        app.buttons["Return the keys"].tap()
+        XCTAssertTrue(app.staticTexts["Front desk"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["In an hour"].exists)
+        snapshot(app, "Reminders")
+        app.segmentedControls.buttons["Plans"].tap()
+        XCTAssertTrue(app.staticTexts["Finish the book"].exists)
+        XCTAssertFalse(app.staticTexts["Check the itinerary"].exists)
+        app.buttons["Day filter"].tap()
+        app.buttons["Needs review"].tap()
+        XCTAssertTrue(app.staticTexts["Check the itinerary"].waitForExistence(timeout: 4))
+        snapshot(app, "Plans")
+        app.buttons["Day options"].tap()
+        app.buttons["Sync and notifications"].tap()
+        XCTAssertTrue(app.staticTexts["Memory up to date"].waitForExistence(timeout: 4))
+        app.buttons["Done"].tap()
+        app.segmentedControls.buttons["Schedule"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Lunch with Sam'")).firstMatch.exists)
+        app.buttons[Date().formatted(date: .complete, time: .omitted)].tap()
+        XCTAssertTrue(app.staticTexts["No events scheduled"].waitForExistence(timeout: 4))
+    }
+
+    private func snapshot(_ app: XCUIApplication, _ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testChatScrollsBehindFixedControls() {
         let app = XCUIApplication()
         app.launchArguments = ["--sample", "--scroll-stress"]
@@ -25,6 +97,8 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(controls.map(\.frame), frames)
         for control in controls { XCTAssertTrue(control.isHittable) }
         calendar.tap()
+        XCTAssertTrue(app.buttons["Day options"].waitForExistence(timeout: 5))
+        app.buttons["Day options"].tap()
         XCTAssertTrue(app.buttons["Start morning"].waitForExistence(timeout: 5))
     }
 

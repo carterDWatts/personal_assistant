@@ -28,7 +28,7 @@ struct PlanNotes: View {
             let current = plans.filter { $0.section == "current" }
             if current.isEmpty {
                 Text("No open plans for today.").font(.callout).foregroundStyle(.secondary)
-            } else { rows(current) }
+            } else { Self.rows(current) }
             group("Needs review", section: "review")
             group("Coming up", section: "upcoming")
             group("Finished today", section: "finished")
@@ -37,11 +37,11 @@ struct PlanNotes: View {
     @ViewBuilder private func group(_ title: String, section: String) -> some View {
         let items = plans.filter { $0.section == section }
         if !items.isEmpty {
-            DisclosureGroup("\(title) (\(items.count))") { rows(items).padding(.top, 6) }
+            DisclosureGroup("\(title) (\(items.count))") { Self.rows(items).padding(.top, 6) }
                 .font(.subheadline)
         }
     }
-    private func rows(_ items: [PlanItem]) -> some View {
+    static func rows(_ items: [PlanItem]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(items) { plan in
                 HStack(alignment: .top, spacing: 8) {

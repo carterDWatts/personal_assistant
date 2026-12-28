@@ -153,60 +153,6 @@ struct Composer: View {
     }
 }
 
-struct DayPanel: View {
-    @ObservedObject var chat: Chat
-    let palette: Palette
-    @Environment(\.dismiss) private var dismiss
-    private var state: String {
-        if chat.memoryErrors > 0 { return "Memory paused" }
-        if chat.memoryPending > 0 { return "Remembering" }
-        return "Memory up to date"
-    }
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                DaySchedule(payload: chat.calendar, ink: palette.ink, muted: palette.muted, accent: palette.accent)
-                Divider()
-                Button { chat.startMorning(); dismiss() } label: { Label("Start morning", systemImage: "sun.horizon") }
-                .buttonStyle(.bordered).tint(palette.accent).disabled(!chat.connected || chat.busy)
-                DisclosureGroup("Reminders") { ReminderPanel(chat: chat).padding(.top, 10) }
-                if !chat.attention.isEmpty {
-                    DisclosureGroup("What I noticed") {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 10) {
-                                ForEach(chat.attention) { item in
-                                    Button {
-                                        chat.discussNotification(kind: "notice", id: item.id, title: item.title)
-                                        dismiss()
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(item.title).font(.callout)
-                                            Text(item.detail).font(.caption).foregroundStyle(.secondary)
-                                            Text("Talk about this").font(.caption).foregroundStyle(palette.accent)
-                                        }
-                                    }.buttonStyle(.plain)
-                                }
-                            }
-                        }.frame(maxHeight: 180)
-                    }.padding(.bottom, 12)
-                }
-                PlanNotes(plans: chat.plans, canReview: chat.connected && !chat.busy && chat.draft.isEmpty) {
-                    chat.startReview(); dismiss()
-                }
-                HStack(spacing: 6) {
-                    Circle().fill(chat.memoryErrors > 0 ? Color.orange : chat.memoryPending > 0 ? palette.accent : palette.muted).frame(width: 6, height: 6)
-                    Text(state).font(.caption).foregroundStyle(palette.muted)
-                }.padding(.top, 16)
-                CornerGrowth(palette: palette, thinking: chat.busy)
-                .frame(width: 100, height: 100).frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background.ignoresSafeArea())
-    }
-}
-
 /// Voice lives in the same conversation: words build here, land as bubbles, and replies stream above.
 struct VoiceBar: View {
     @ObservedObject var chat: Chat
@@ -476,7 +422,7 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $focusTimer.presented) { PomodoroView(timer: focusTimer, palette: palette) }
         .sheet(isPresented: $showDay) {
-            DayPanel(chat: chat, palette: palette).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            DayPanel(chat: chat).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $chat.showInbox) { MessageInbox(palette: palette, request: chat.inboxRequest, open: chat.openInbox) }
         .sheet(isPresented: $chat.showEmailDrafts) { EmailDraftsView(initialID: chat.emailDraftID, request: chat.emailRequest) }
@@ -776,56 +722,6 @@ struct ConnectionsView: View {
         Task {
             do { try await chat.authorize(provider: provider, grant: grant) } catch { problem = error.localizedDescription }
             working = nil
-        }
-    }
-}
-
-struct ReminderPanel: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var chat: Chat
-    @State private var notificationStatus = "Enable reminder notifications"
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Reminders").font(.headline)
-                Spacer()
-                Button("Review day") { chat.startReview(); dismiss() }.font(.caption).disabled(!chat.connected || chat.busy)
-            }
-            Button(notificationStatus) {
-                if notificationStatus.contains("Settings"), let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                else { Notifications.shared?.enable() }
-            }.font(.caption)
-            AlarmStatusView(alarms: chat.alarms, retry: chat.syncAlarms)
-            if !chat.reminderStatus.isEmpty { Text(chat.reminderStatus).font(.caption).foregroundStyle(.secondary) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if chat.reminders.isEmpty { Text("Nothing open right now.").foregroundStyle(.secondary) }
-                    ForEach(["Needs review", "Today", "Later"], id: \.self) { section in
-                        let items = chat.reminders.filter { $0.section == section }
-                        if !items.isEmpty { Text(section).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-                        ForEach(items) { item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title).font(.callout)
-                            if item.alarmAt != nil { AlarmStatusView(alarms: chat.alarms, reminderID: item.id, retry: chat.syncAlarms) }
-                            if item.severity != "normal" { Text(item.severity.capitalized + " importance").font(.caption2).foregroundStyle(.secondary) }
-                            if !item.context.isEmpty { DisclosureGroup("Details") { Text(item.context).font(.caption).foregroundStyle(.secondary) }.font(.caption) }
-                            if let next = item.next { Text("Next check: " + next.formatted(date: .abbreviated, time: .shortened)).font(.caption2) }
-                            HStack {
-                                Button("Done") { chat.reminderAction(item, action: "done") }
-                                Button("In an hour") { chat.reminderAction(item, action: "snooze") }
-                                Button("Dismiss") { chat.reminderAction(item, action: "cancel") }
-                            }.font(.caption).buttonStyle(.bordered).disabled(chat.pendingReminderIDs.contains(item.id))
-                        }
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(maxHeight: 360)
-        }.task {
-            await Notifications.shared?.refresh()
-            while !Task.isCancelled {
-                notificationStatus = Notifications.shared?.status ?? "Enable reminder notifications"
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            }
         }
     }
 }

@@ -297,7 +297,11 @@ func isoDate(_ date: Date) -> String {
     }
 
     private func map() -> [String: Any] {
-        ["type": "map",
+        if let json = ProcessInfo.processInfo.environment["SAMPLE_DAY"],
+           let day = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
+            return day.merging(["type": "map"]) { _, type in type }
+        }
+        return ["type": "map",
          "plans": [["item": "Call the dentist about Thursday", "status": "planned"],
                    ["item": "Walk before it gets hot", "status": "done"],
                    ["item": "Look over the phone client", "status": "proposed"]],

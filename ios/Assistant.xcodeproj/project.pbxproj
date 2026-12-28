@@ -73,6 +73,7 @@
 		B403B2A6D2BC76CE0A4CFB08 /* VoiceReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B41DB425B0C177CC55CDA9A0 /* VoiceReplay.swift */; };
 		BC84ECD4FDE1408C3E8735EA /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1E7DC00C8E768658B15BA8 /* Look.swift */; };
 		C2EEA43C880AAEC9BD99CDF9 /* BunnyWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 59843A4D9760A7D370A5F13E /* BunnyWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C95DFBFBE4426D287588A512 /* DayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA7B5F0B49386636ACD79ABB /* DayPanel.swift */; };
 		CA24510F1F5E93FDAE862DA4 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAD2018EE3CC52D3D8588EDC /* App.swift */; };
 		CBA8EF0E73CC71BB49E1185B /* BunnyGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC964A67D08EE36A7088AC7E /* BunnyGlyph.swift */; };
 		CD5A869BCC6D8A3689945527 /* MeetingReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED3579F37527284C246A17B /* MeetingReplay.swift */; };
@@ -243,6 +244,7 @@
 		F37B8051E46D90501D250BBB /* voice-bill.m4a */ = {isa = PBXFileReference; path = "voice-bill.m4a"; sourceTree = "<group>"; };
 		F4634B80CE2EA2FAE8D3546E /* SpotifyCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyCommand.swift; sourceTree = "<group>"; };
 		F6B67C77743943FA1B0424C4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FA7B5F0B49386636ACD79ABB /* DayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayPanel.swift; sourceTree = "<group>"; };
 		FE1E7DC00C8E768658B15BA8 /* Look.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Look.swift; sourceTree = "<group>"; };
 		FE1FE605A6A667D508D20879 /* PhotoComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoComposerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -377,6 +379,7 @@
 				1F1E5B86C6AB6771AE700088 /* Assistant.entitlements */,
 				09916F194DDAA79391C8ABED /* Chat.swift */,
 				943C7F4182F35505F7A0B412 /* Connections.swift */,
+				FA7B5F0B49386636ACD79ABB /* DayPanel.swift */,
 				0A20A9483B2B64425BF1A36D /* Info.plist */,
 				FE1E7DC00C8E768658B15BA8 /* Look.swift */,
 				AED3579F37527284C246A17B /* MeetingReplay.swift */,
@@ -723,6 +726,7 @@
 				60639BDB51F98EE3F1B12837 /* ChatScrollView.swift in Sources */,
 				0C3FD95CC5D35890D472ECD1 /* Connections.swift in Sources */,
 				8C0AE429407B4881090F61C2 /* ContextImport.swift in Sources */,
+				C95DFBFBE4426D287588A512 /* DayPanel.swift in Sources */,
 				484497CADF48A954A2DF3006 /* DaySchedule.swift in Sources */,
 				396B324DD4B7E491C86FCF5B /* DeviceKeychain.swift in Sources */,
 				F6B6F22907298741BD9E419E /* EmailDrafts.swift in Sources */,
