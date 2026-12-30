@@ -26,7 +26,7 @@ class routine_review_test(MapTest):
         return {k:item[k] for k in ('kind','ref_id','revision')} | {'action':'defer','reason':'Check the thread first.','days':3} | changes
 
     def test_spoken_start_commands_are_not_future_mentions(self):
-        for text in ["All right, let’s do the morning set up", "Walk me through my morning briefing", "OK, let's start the morning",'I will start the morning','Start my morning routine','Can we start the morning?']:
+        for text in ["OK, I did not do the reminders yesterday and let’s start my morning", "All right, let’s do the morning set up", "Walk me through my morning briefing", "OK, let's start the morning",'I will start the morning','Start my morning routine','Can we start the morning?']:
             self.assertEqual(routine.requested(text),'morning')
         for text in ['Do not start the morning','I will start the morning tomorrow','What did we do this morning?']:
             self.assertIsNone(routine.requested(text))

@@ -1,7 +1,7 @@
 """Progress belongs to a morning conversation, not a model's recollection of it."""
 from engine.db import jsonb
 from engine.tools import ToolError, ToolSpec, _obj, _s, _i
-from engine import review_queue
+from engine import review_queue, plan_calendar
 import re
 
 
@@ -12,7 +12,9 @@ def requested(text):
     phrase = re.sub(r"^(?:(?:all right|alright|ok(?:ay)?|yes|yeah|please) )+", "", phrase)
     command = (r"(?:(?:lets|i will|can we|can you|please) )?(?:do|run|start|begin|open|go through|walk me through) "
                r"(?:(?:the|my|our|todays) )?morning(?: routine| review| session| setup| set up| briefing)?(?: please)?")
-    return "morning" if re.fullmatch(command, phrase) else None
+    # A spoken turn can also answer an earlier question before explicitly starting.
+    tail = re.split(r"\b(?:and|then) (?=lets |can we |can you |please )", phrase)[-1]
+    return "morning" if re.fullmatch(command, tail) else None
 
 
 def active(map_):
@@ -69,6 +71,8 @@ async def steer(tools, conversation, text):
     acknowledged = command in {'yes','yep','yeah','correct','right','ok','okay','ok cool','okay cool','sounds good'}
     last = tools.map.value("select content from memory.messages where conversation_id=%s and role='assistant' order by id desc limit 1",(conversation,)) or ''
     if navigation or acknowledged and not state.get('review_focus') and '?' not in last:
+        if plan_calendar.pending(tools.map):
+            return False
         if navigation and state.get('review_focus'):
             focus = state['review_focus']
             review_queue.decide(tools,{**focus,'action':'defer','reason':'User moved on; outcome remains unknown.','days':1})
@@ -84,6 +88,8 @@ def spec(tools,conversation):
         with tools.map.conn.transaction():
             tools.map.execute('select id from memory.conversations where id=%s for update',(conversation,))
             row=tools.map.row('select * from memory.routine_progress where conversation_id=%s for update',(conversation,))
+            if (args.get('completed_step') or args.get('finish')) and plan_calendar.pending(tools.map):
+                raise ToolError('Pending calendar changes. Verify every agreed block before advancing.')
             if args.get('review'):
                 if not row: raise ToolError('Set the agenda first.')
                 review_queue.decide(tools,args['review'])

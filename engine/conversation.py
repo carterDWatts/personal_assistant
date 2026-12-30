@@ -8,7 +8,7 @@ shared tail and carries on, so there is never a visible seam.
 
 from engine import config
 
-POLICY_VERSION = 10
+POLICY_VERSION = 11
 
 
 class Conversation:

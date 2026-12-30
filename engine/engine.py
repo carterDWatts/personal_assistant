@@ -6,7 +6,8 @@ from engine.config import prompt
 from engine.conversation import Conversation
 from engine.tools import Tools, ToolError, READ_TOOLS
 from engine.runtime import Metrics
-from engine import memory_worker
+from engine import memory_worker, plan_calendar
+from engine.receipts import PLANS, Receipts
 from engine.voice.intent import VoiceInput, VOICE_PROMPT
 
 
@@ -69,6 +70,9 @@ class Session:
 
         from dataclasses import replace
         def guarded(spec):
+            if spec.name in PLANS:
+                spec = plan_calendar.with_calendar(spec, self.tools, self.before_tool)
+
             async def call(args):
                 if self.before_tool:
                     await self.before_tool()
@@ -109,6 +113,11 @@ class Session:
         from engine.retrieval import block
         opening += "\n\n" + block(self.map, text)
         screen_voice = speech and role == "user" and not images and not notification
+        outstanding = plan_calendar.pending(self.map)
+        if outstanding:
+            from engine.db import dumps
+            opening += ("\nUnverified calendar changes. Check against current plans and Google before advancing. "
+                        "Never replay a stale request.\n" + dumps(outstanding))
         if self.morning:
             from engine.routine import asks_for_time, handoff, progress, steer
             from engine.db import dumps
@@ -160,12 +169,14 @@ class Session:
             saved(image_ids)
         if timing := getattr(self.io, "timing", None):
             timing("context_seconds", time.monotonic() - started)
+        receipts = Receipts(self.tools, text, self.driving_morning, bool(outstanding)) if role == "user" else None
         try:
             answer_id = await turn(self.runtime, self.conv, self.tools, self.io, self.segment_id,
                        f"{opening}\n\n{extra_context}\n\n{label}\n{text}", images=image_content,
                        user_request=role == "user", speech=speech, reference_tools=self.reference_tools,
-                       voice_input=self.voice_input)
-            if self.driving_morning and answer_id and not self.read_only and not asks_for_time(text):
+                       voice_input=self.voice_input, receipts=receipts)
+            if (self.driving_morning and answer_id and not self.read_only and not asks_for_time(text)
+                    and not (receipts and receipts.blocked) and not plan_calendar.pending(self.map)):
                 state = progress(self.map, self.routine_id)
                 if state['state'] != 'complete':
                     self.pause_anchor = answer_id
@@ -193,6 +204,8 @@ class Session:
             "select id from memory.messages where (role in ('assistant','user') and not coalesce((payload->>'proactive')::boolean,false)"
             " or payload->>'event'='chat_cleared') order by id desc limit 1")
         from engine.routine import active, progress
+        if plan_calendar.pending(self.map):
+            return
         if latest != anchor or active(self.map) != self.routine_id or progress(self.map, self.routine_id)['state'] == 'complete':
             return
         self.read_only = True
@@ -241,7 +254,7 @@ async def run(mode, map_, runtime, io, device):
 
 
 async def turn(runtime, conv, tools, io, segment_id, text, images=None, *, user_request=False,
-               speech=False, reference_tools=(), voice_input=None):
+               speech=False, reference_tools=(), voice_input=None, receipts=None):
     tools.reference_read = False
     completed, pending = [], ""
     shown_images, email_drafts = [], []
@@ -254,9 +267,8 @@ async def turn(runtime, conv, tools, io, segment_id, text, images=None, *, user_
         options = {"images": images} if images else {}
         if user_request and runtime.name == "codex":
             options["effort"] = config.VOICE_EFFORT if speech else config.WRITTEN_EFFORT
-        events = runtime.send(text, **options)
-        if voice_input:
-            events = voice_input.screen(events)
+        events = (receipts.screen(runtime, text, options, voice_input) if receipts
+                  else runtime.send(text, **options))
         async for ev in events:
             if first_text and ev.kind in ("text", "assistant_text") and ev.text:
                 first_text = False

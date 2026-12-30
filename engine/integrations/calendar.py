@@ -63,6 +63,26 @@ def matches(actual, expected):
     return actual == expected
 
 
+def verify_event(args, event_id, expected):
+    """Read the exact resource independently. A write response is not a readback."""
+    actual = event({**args, 'event_id': event_id})
+    if actual.get('id') != event_id or actual.get('status') == 'cancelled':
+        raise ToolError('Calendar did not confirm this event. Check it before retrying.')
+    comparable = dict(actual)
+    for key in ('start', 'end'):
+        instant = expected.get(key, {}).get('dateTime')
+        if instant and 'dateTime' in actual.get(key, {}):
+            # Google may use a different offset for the same instant.
+            if datetime.fromisoformat(instant) == datetime.fromisoformat(actual[key]['dateTime']):
+                comparable[key] = {**actual[key], 'dateTime': instant}
+    for key, value in expected.items():
+        if value in ('', []) and key not in comparable:
+            comparable[key] = value
+    if not matches(comparable, expected):
+        raise ToolError('Calendar readback differs from the requested change. Check the event before retrying.')
+    return actual
+
+
 def event(args):
     return google._get(path(args) + '/' + quote(args['event_id'], safe=''))
 
@@ -78,12 +98,13 @@ def target(args):
     return current
 
 
-def update(args):
+def update(args, *, verify=False):
     current = target(args)
     body = fields(args['changes'], current)
     if not body: raise ToolError('Provide the fields to change.')
-    return google._request('PATCH', path(args)+'/'+quote(current['id'],safe=''),
+    written = google._request('PATCH', path(args)+'/'+quote(current['id'],safe=''),
         params={'sendUpdates': args.get('send_updates','all')}, body=body, headers={'If-Match':current['etag']})
+    return verify_event(args, current['id'], body) if verify else written
 
 
 def delete(args):
@@ -92,6 +113,23 @@ def delete(args):
     google._request('DELETE',path(args)+'/'+quote(current['id'],safe=''),
         params={'sendUpdates':args.get('send_updates','all')}, headers={'If-Match':current['etag']})
     return {'id':current['id'],'status':'cancelled'}
+
+
+def verified_update(args):
+    return update(args, verify=True)
+
+
+def verified_delete(args):
+    removed = delete(args)
+    try:
+        current = event({**args, 'event_id': removed['id']})
+    except google.GoogleRequestError as exc:
+        if exc.status not in (404, 410):
+            raise
+    else:
+        if current.get('status') != 'cancelled':
+            raise ToolError('Calendar still shows the event. Check it before retrying.')
+    return removed
 
 
 def search(args):
@@ -200,6 +238,6 @@ def specs():
         ToolSpec('google_calendar_search','Search events by text and/or ISO time range, including past events. Returns IDs, etags and recurringEventId. Follow nextPageToken for more.',obj({'calendar_id':string,'query':string,'start':string,'end':string,'page_token':string}),wrap(search)),
         ToolSpec('google_calendar_get_event','Read full current event details and etag before editing or deleting. Use recurringEventId to read a series parent.',obj(identity,['event_id']),wrap(event)),
         ToolSpec('google_calendar_instances','List occurrences of a recurring series to select a particular date. Use the parent series ID; paginate with nextPageToken.',obj({**identity,'start':string,'end':string,'page_token':string},['event_id']),wrap(instances)),
-        ToolSpec('google_calendar_update_event','Edit an event or recurring series when requested. Read the target first and supply its etag. Ask whether one occurrence or the whole series if unclear. Changes preserve unspecified fields; attendee and recurrence arrays replace the whole list. For RSVP change only your own responseStatus and preserve other attendees. Guests and notifications require the user’s request. Start/end use offsets; recurring timed events require time_zone. All-day end dates are exclusive. Empty recurrence removes repetition.',obj({**selection,'changes':obj(changes)},['event_id','etag','scope','changes']),wrap(update)),
-        ToolSpec('google_calendar_delete_event','Delete the requested event or occurrence/series. Read it first and use its etag. Never guess which event or whether the user means the whole series. Affected guests are notified by default.',obj(selection,['event_id','etag','scope']),wrap(delete)),
+        ToolSpec('google_calendar_update_event','Edit an event or recurring series when requested. Read the target first and supply its etag. Ask whether one occurrence or the whole series if unclear. Changes preserve unspecified fields; attendee and recurrence arrays replace the whole list. For RSVP change only your own responseStatus and preserve other attendees. Guests and notifications require the user’s request. Start/end use offsets; recurring timed events require time_zone. All-day end dates are exclusive. Empty recurrence removes repetition.',obj({**selection,'changes':obj(changes)},['event_id','etag','scope','changes']),wrap(verified_update)),
+        ToolSpec('google_calendar_delete_event','Delete the requested event or occurrence/series. Read it first and use its etag. Never guess which event or whether the user means the whole series. Affected guests are notified by default.',obj(selection,['event_id','etag','scope']),wrap(verified_delete)),
     ]

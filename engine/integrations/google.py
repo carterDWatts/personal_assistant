@@ -195,19 +195,23 @@ def read_data(action, path, params=None, *, text=False):
             return {"text": data.decode("utf-8", errors="replace"), "truncated": False} if text else json.loads(data)
 
 
-def _create_event(args):
-    from engine.integrations.calendar import fields
+def _create_event(args, *, verify=False):
+    from engine.integrations.calendar import fields, verify_event
     body = fields(args)
     body.setdefault('description','')
     # Stable IDs make a lost create response safe to retry.
     body['id'] = hashlib.sha256(json.dumps(body,sort_keys=True).encode()).hexdigest()
     event = _request('POST', 'calendar/v3/calendars/' + quote(args.get('calendar_id','primary'),safe='') + '/events',
                      params={'sendUpdates':args.get('send_updates','all')},body=body)
-    return event
+    return verify_event(args, body['id'], body) if verify else event
+
+
+def verified_create(args):
+    return _create_event(args, verify=True)
 
 
 async def calendar_create_event(args):
-    return await asyncio.to_thread(_create_event, args)
+    return await asyncio.to_thread(verified_create, args)
 
 
 def _calendar(args):
