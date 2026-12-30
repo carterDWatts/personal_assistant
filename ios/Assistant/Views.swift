@@ -312,6 +312,11 @@ struct SettingsView: View {
                 }
                 }
                 Section {
+                    if #available(iOS 18, *) {
+                        NavigationLink { QuickVoiceSettings() } label: {
+                            Label("Lock Screen voice", systemImage: "waveform")
+                        }
+                    }
                     Toggle("Recognize speech on this phone", isOn: $onDevice)
                 } footer: {
                     Text("On-device recognition avoids network delays. Turn this off to try network recognition. Applies when you next start Talk.")
@@ -412,6 +417,7 @@ struct ConversationView: View {
             conversation
                 .clipped()
                 .overlay(alignment: .top) { chatControls }
+            QuickVoiceBar(chat: chat)
             BrowserTaskBar(browser: browser)
             PomodoroButton(timer: focusTimer, accent: palette.accent).padding(.horizontal, 20)
             if let error = chat.voiceError {

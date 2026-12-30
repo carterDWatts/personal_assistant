@@ -26,8 +26,11 @@ targets:
       - package: SpotifyiOS
       - target: BunnyWatch
         embed: true
+      - target: BunnyActivity
+        embed: true
     sources:
       - path: Assistant
+      - path: QuickVoice
       - path: ../shared/IntegrationCatalog.swift
       - path: ../shared/SpotifyCommand.swift
       - path: ../shared/DaySchedule.swift
@@ -77,6 +80,26 @@ targets:
           name=$(/usr/bin/plutil -extract name raw -o - "$SRCROOT/../identity.json")
           /usr/bin/plutil -replace CFBundleDisplayName -string "$name" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           /usr/bin/plutil -replace CFBundleName -string "$name" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+
+  BunnyActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [Activity, QuickVoice, ../shared/BunnyGlyph.swift]
+    info:
+      path: Activity/Info.plist
+      properties:
+        CFBundleDisplayName: Bunny Man
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carterwatts.assistant.activity
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ACTIVITY_EXTENSION
 
   BunnyWatch:
     type: application

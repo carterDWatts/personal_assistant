@@ -42,6 +42,8 @@ jobs:
           xcodebuild -project ios/Assistant.xcodeproj -scheme Assistant \
             -destination "platform=iOS Simulator,id=$simulator" \
             -parallel-testing-enabled NO \
+            -only-testing:AssistantTests/QuickVoiceTests \
+            -only-testing:AssistantUITests/AppearanceTests/testLockScreenVoiceIsOptIn \
             -only-testing:AssistantTests/BrowserTests \
             -only-testing:AssistantUITests/EmailReviewTests/testFailedConnectionShowsRetryAndCanBeDismissed \
             -only-testing:AssistantUITests/EmailReviewTests/testUnconfiguredNotionExplainsWhyNoBrowserOpened \

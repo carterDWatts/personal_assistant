@@ -66,6 +66,7 @@ private final class Capture: @unchecked Sendable {
     private var captureRestarts = 0
     private var usesMicrophone = false
     private var onDevice = true
+    private var localOnly = false
     private var recognitionFailures = 0
     private var startToken = UUID()
     private var download: Task<Void, Never>?
@@ -141,6 +142,21 @@ private final class Capture: @unchecked Sendable {
             self.captureRestarts = 0
             self.begin()
         }
+    }
+
+    /// A shortcut must never request permissions or upload audio for recognition.
+    func startQuickVoice() throws {
+        guard !active, AVAudioApplication.shared.recordPermission == .granted,
+              SFSpeechRecognizer.authorizationStatus() == .authorized,
+              recognizer?.supportsOnDeviceRecognition == true else {
+            throw AccountError("Set up on-device speech in Bunny Man settings first.")
+        }
+        localOnly = true
+        onDevice = true
+        recognitionFailures = 0
+        captureRestarts = 0
+        begin()
+        guard active else { throw AccountError("The microphone couldn’t start. Try the shortcut again.") }
     }
 
     private var watchInput = false
@@ -305,10 +321,11 @@ private final class Capture: @unchecked Sendable {
         captureRestarts += 1
         VoiceDiagnostics.record("capture_restarted")
         log.notice("restarting stalled microphone")
-        let wasMuted = muted
+        let wasMuted = muted, requireLocal = localOnly
         if muteDeadline != nil { commitUtterance() }
         stop()
         muted = wasMuted
+        localOnly = requireLocal
         begin()
     }
 
@@ -326,11 +343,14 @@ private final class Capture: @unchecked Sendable {
         listening = UUID()
         task?.cancel(); task = nil
         guard let recognizer, recognizer.isAvailable else { failed("Speech recognition isn’t available right now."); return }
+        guard !localOnly || recognizer.supportsOnDeviceRecognition else {
+            failed("On-device speech isn’t available right now."); return
+        }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
         request.addsPunctuation = true
-        request.requiresOnDeviceRecognition = onDevice && recognizer.supportsOnDeviceRecognition
+        request.requiresOnDeviceRecognition = localOnly || (onDevice && recognizer.supportsOnDeviceRecognition)
         self.request = request
         capture.attach(request)
         let token = UUID()
@@ -407,7 +427,7 @@ private final class Capture: @unchecked Sendable {
             guard recognitionFailures <= 4 else {
                 failed("Speech recognition stopped. Tap Talk to reconnect."); return
             }
-            if recognitionFailures == 2 { onDevice.toggle() }
+            if recognitionFailures == 2 && !localOnly { onDevice.toggle() }
             let delay = min(2.0, Double(recognitionFailures) * 0.4)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
@@ -597,6 +617,10 @@ private final class Capture: @unchecked Sendable {
         }
     }
 
+    var hasPendingPlayback: Bool {
+        speaking || fetching || rendering || !hosted.isEmpty || !queue.isEmpty || playing > 0
+    }
+
     var readyForMorningPause: Bool {
         active && ready && !muted && replyAudioComplete && !speaking && !fetching && !rendering
             && hosted.isEmpty && transcript.isEmpty && Date().timeIntervalSince(signalAt) > 0.5
@@ -659,6 +683,7 @@ private final class Capture: @unchecked Sendable {
         if wasActive && usesMicrophone { engine.inputNode.removeTap(onBus: 0) }
         engine.stop()
         if wasActive && !watchInput { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        localOnly = false
         watchInput = false; watchInputPaused = false
         transcript = ""; inputLevel = 0; muted = false
     }

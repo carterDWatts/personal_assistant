@@ -282,6 +282,7 @@ func plain(_ value: Any?) -> String {
         startMeetingClock()
         Notifications.shared?.onToken = { [weak self] token in self?.registerPush(token) }
         Notifications.shared?.onAction = { [weak self] in self?.loadNotificationDiscussion(); self?.flushReminderActions() }
+        QuickVoice.shared.chat = self
         liveVoice.onSpeech = { [weak self] in self?.interruptForSpeech() }
         liveVoice.onUtterance = { [weak self] text in self?.sendVoice(text) }
         liveVoice.onError = { [weak self] text in self?.voice = false; self?.status = text }
@@ -628,13 +629,14 @@ func plain(_ value: Any?) -> String {
         guard !meetingCapture.active else { status = "Meeting recording is using the microphone. You can still type."; return }
         if voice { endVoice(); return }
         guard hostSpeaks else { voiceError = "My usual voice is temporarily unavailable. You can still type."; return }
+        QuickVoice.shared.stop()
         voiceError = nil
         voice = true
         transport.foreground(true)
         liveVoice.start()
     }
 
-    func prepareMeeting() { voice = false; liveVoice.stop() }
+    func prepareMeeting() { QuickVoice.shared.stop(); voice = false; liveVoice.stop() }
 
     func toggleMute() { liveVoice.setMuted(!liveVoice.muted) }
 }

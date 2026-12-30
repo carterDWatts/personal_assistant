@@ -46,6 +46,7 @@ struct AccountError: LocalizedError {
             if let session, let data = try? JSONEncoder().encode(session) { Keychain.set("session", data) } else { Keychain.delete("session") }
             let changed = signedIn != (session != nil)
             signedIn = session != nil
+            if changed && !signedIn { QuickVoice.shared.disable() }
             if changed { WatchBridge.shared.syncSettings() }
         }
     }

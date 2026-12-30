@@ -105,6 +105,7 @@ struct RelayError: LocalizedError {
     private var playerGeneration = 0
     private let socket = RelaySocket()
     var socketResponses: Int { socket.responses }
+    func disconnectRequests() { socket.close() }
 
     init() {
         var continuation: AsyncStream<[String: Any]>.Continuation!

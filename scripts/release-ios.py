@@ -63,7 +63,7 @@ def main():
         raise SystemExit('No archive found. Run without --upload-existing first.')
     version = plistlib.loads(info.read_bytes())
     watch = info.parent / 'Watch/BunnyWatch.app'
-    for bundle in (watch, watch / 'PlugIns/BunnyFace.appex'):
+    for bundle in (watch, watch / 'PlugIns/BunnyFace.appex', info.parent / 'PlugIns/BunnyActivity.appex'):
         manifest = bundle / 'Info.plist'
         if not manifest.is_file():
             raise SystemExit(f'Missing {bundle.name} in the iPhone archive.')

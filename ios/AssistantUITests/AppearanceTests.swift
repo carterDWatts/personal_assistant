@@ -103,6 +103,25 @@ final class AppearanceTests: XCTestCase {
         XCTAssertFalse(app.buttons["Start morning"].exists)
     }
 
+    @available(iOS 18, *)
+    func testLockScreenVoiceIsOptIn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--sample", "-quickVoiceOwner", ""]
+        app.launch()
+        app.buttons["More options"].tap()
+        app.buttons["Settings"].tap()
+        let row = app.buttons["Lock Screen voice"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        if !row.isHittable { app.swipeUp() }
+        row.tap()
+        let toggle = app.switches["Allow while locked"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(app.buttons["Try it now"].exists)
+        XCTAssertFalse(app.switches["Include calendar titles and times"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Vocal Shortcuts'")).firstMatch.exists)
+    }
+
     func testAccountActionsStayInSettings() {
         let app = XCUIApplication()
         app.launchArguments = ["--sample"]
