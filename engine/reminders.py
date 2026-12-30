@@ -81,7 +81,9 @@ class Reminders:
         if kind == 'check_in' and end is None:
             raise ValueError('Check-ins require a delivery window end.')
         hours = args.get('followup_hours', {'exact':1,'day':24,'week':72,'someday':168}[args['timing']])
-        first = next_time(args['timing'], start, 168 if args['timing']=='someday' else 0, zone)
+        # The dispatcher compares against the database clock, including immediately due reminders.
+        first = next_time(args['timing'], start, 168 if args['timing']=='someday' else 0, zone,
+                          self.map.value('select clock_timestamp()'))
         identifier = args.get('id') or str(uuid.uuid5(uuid.NAMESPACE_URL, f"reminder:{self.tools.message_id}:{args['title']}"))
         with self.map.conn.transaction():
             self.map.execute("select pg_advisory_xact_lock(hashtextextended('reminder-save',0))")

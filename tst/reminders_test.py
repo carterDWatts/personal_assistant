@@ -22,6 +22,16 @@ class reminders_test(MapTest):
     def make(self):
         return self.run_async(self.api.save({'title':'Call the dentist','context':'Book a cleaning before travel','timing':'exact','window_start':(datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()}))
 
+    def test_absent_device_does_not_consume_a_due_reminder(self):
+        item = self.make()
+        self.map.execute('update assistant.push_devices set enabled=false')
+        dispatcher = Dispatcher(self.map)
+        dispatcher.queue()
+        self.assertEqual(self.map.value('select next_notify_at from memory.reminders'), item['next_notify_at'])
+        self.map.execute('update assistant.push_devices set enabled=true')
+        dispatcher.queue()
+        self.assertEqual(self.map.value('select count(*) from assistant.reminder_deliveries'), 1)
+
     def test_task_survives_deadline_and_delivery(self):
         item=self.make()
         class Push:
