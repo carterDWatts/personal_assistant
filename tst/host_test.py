@@ -71,3 +71,19 @@ class HostSupervisionTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertEqual(self.closed, {'conversation', 'memory'})
+
+
+class LockScreenScheduleTest(unittest.TestCase):
+    def test_only_recent_titles_and_times_reach_the_model(self):
+        from datetime import datetime, timezone
+        from engine.voice.quick import schedule
+        now = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
+        item = {'summary': 'Lunch', 'description': 'private', 'start': {'date': '2026-12-30'},
+                'end': {'date': '2026-12-31'}, 'attendees': ['private']}
+        data = {'fetched_at': now.isoformat(), 'calendars': [{'events': [
+            item, {**item, 'status': 'cancelled'}, {**item, 'start': {'date': '2027-01-02'}}
+        ]}]}
+        self.assertEqual(schedule(data, now)['events'], [
+            ('2026-12-30T00:00:00+00:00', '2026-12-31T00:00:00+00:00', 'Lunch')])
+        self.assertIsNone(schedule(data, now.replace(hour=14)))
+        self.assertIsNone(schedule({**data, 'error': 'private'}, now))

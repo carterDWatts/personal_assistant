@@ -46,7 +46,7 @@ class runtime_recovery_test(unittest.IsolatedAsyncioTestCase):
         models = [{'id': 'codex/test', 'runtime': 'codex', 'model': 'test'}]
         async def publish(method, payload):
             self.assertIs(method, host.relay.capabilities)
-            self.assertEqual(payload, {'models': models, 'speech': False, 'voices': []})
+            self.assertEqual(payload, {'models': models, 'quick_voice': True, 'speech': False, 'voices': []})
             host.stopping.set()
         host.call = AsyncMock(side_effect=publish)
         with patch('engine.runtime.storage.trim_logs'), patch('engine.models.available', new=AsyncMock(return_value=models)):

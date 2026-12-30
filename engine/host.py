@@ -17,6 +17,7 @@ from engine.memory_worker import Worker as MemoryWorker
 from engine.relay import Relay
 from engine.runtime import load, ProviderUnavailable
 from engine.runtime.storage import StorageFullError
+from engine.voice import quick
 
 
 class Stream:
@@ -167,6 +168,12 @@ class Host:
         return await phone_control(self, args)
 
     async def answer(self, turn):
+        if turn.get('mode') in quick.MODES:
+            result = await quick.answer(turn, (self.day or {}).get('calendar'))
+            self.stream.pending.append(result)
+            if self.stream.audio:
+                self.stream.audio(result['text'])
+            return
         if turn.get('invocation') == 'morning_continue':
             if self.session:
                 anchor = self.map.value("select (payload->>'anchor')::bigint from assistant.events where turn_id=%s"
@@ -196,8 +203,8 @@ class Host:
         await self.session.send(turn['text'], role=role, extra_context=extra,
                                 images=turn.get('images'), notification=turn.get('notification'), speech=bool(turn.get('speech')))
 
-    async def interrupt(self, task):
-        if self.session:
+    async def interrupt(self, task, *, isolated=False):
+        if self.session and not isolated:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self.session.runtime.interrupt(), 3)
         if not task.done():
@@ -213,6 +220,7 @@ class Host:
     async def process(self, turn):
         self.stream.timings = {}
         self.active = turn['id']
+        isolated = turn.get('mode') in quick.MODES
         if self.speech:
             await self.speech.begin(turn)
             self.stream.audio = self.speech.feed if turn.get('speech') else None
@@ -235,7 +243,7 @@ class Host:
                     checked_cancel = asyncio.get_running_loop().time()
                 if cancelled:
                     status = 'cancelled'
-                    await self.interrupt(task)
+                    await self.interrupt(task, isolated=isolated)
                     break
                 if asyncio.get_running_loop().time() - heartbeat >= 20:
                     await self.call(self.relay.heartbeat)
@@ -258,9 +266,9 @@ class Host:
             await self.call(self.relay.finish, self.active, status)
         finally:
             if not task.done():
-                await self.interrupt(task)
+                await self.interrupt(task, isolated=isolated)
             await asyncio.gather(task, return_exceptions=True)
-            if status != 'completed' or self.stopping.is_set():
+            if (status != 'completed' and not isolated) or self.stopping.is_set():
                 await self.close_session()
             self.active = None
             print('Reply timing: ' + json.dumps(self.stream.timings), flush=True)
@@ -289,7 +297,7 @@ class Host:
                 await self.close_session()
                 print(f'Session preload unavailable ({type(error).__name__}).', flush=True)
             from engine.voice.catalog import choices
-            await self.call(self.relay.capabilities, {'models': self.models, 'speech': speech_ready, 'voices': choices() if speech_ready else []})
+            await self.call(self.relay.capabilities, {'models': self.models, 'quick_voice': True, 'speech': speech_ready, 'voices': choices() if speech_ready else []})
             print('Host connected.', flush=True)
             await self.refresh_day()
             self.ready.set()
@@ -399,7 +407,7 @@ async def runtime_maintenance(host):
                     host.models = models
                     changed = True
             if changed:
-                await host.call(host.relay.capabilities, {'models': host.models, 'speech': host.speech_ready,
+                await host.call(host.relay.capabilities, {'models': host.models, 'quick_voice': True, 'speech': host.speech_ready,
                                 'voices': choices() if host.speech_ready else []})
         except Exception as error:
             print(f'Runtime maintenance deferred ({type(error).__name__}).', flush=True)

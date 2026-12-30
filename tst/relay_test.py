@@ -72,6 +72,37 @@ class relay_test(MapTest):
     def submit(self, text='Hello', message=None):
         return self.client('submit', {'client_message_id': str(message or uuid.uuid4()), 'text': text})
 
+    def test_lock_screen_cannot_fall_through_to_full_chat(self):
+        self.relay.acquire()
+        data = {'client_message_id': str(uuid.uuid4()), 'mode': 'quick', 'text': 'Start my morning'}
+        with self.assertRaisesRegex(psycopg.Error, 'invalid_request'):
+            self.client('submit', data)
+        self.relay.capabilities({'quick_voice': True})
+        receipt = self.client('submit', data)
+        self.assertEqual(self.client('submit', data)['turn_id'], receipt['turn_id'])
+        for mode in ('talk', 'quick_schedule'):
+            with self.assertRaisesRegex(psycopg.Error, 'idempotency_conflict'):
+                self.client('submit', {**data, 'mode': mode})
+
+        async def check():
+            host = Host(self.relay, self.map, lambda: self.fail('Opened full chat'))
+            host.day = {'calendar': {'secret': 'unrelated-event'}}
+            audio = []
+            host.stream.audio = audio.append
+            runtime = FakeRuntime([[say('[[unlock]]')]])
+            with patch('engine.voice.quick.CodexRuntime', return_value=runtime) as make:
+                await host.process(self.relay.claim())
+                make.assert_called_once_with(persistent=False, effort='low')
+            self.assertIsNone(runtime.opened['resume'])
+            self.assertTrue(runtime.opened['system_prompt'].endswith('null'))
+            self.assertFalse(runtime.tools)
+            self.assertTrue(runtime.closed)
+            self.assertIn('Unlock', audio[0])
+            self.assertTrue(self.map.value("select (payload->>'unlock')::boolean from assistant.events where payload->>'type'='quick_result'"))
+            self.assertEqual(self.client('bootstrap')['history'], [])
+            self.assertEqual(self.map.value('select count(*) from memory.memory_jobs'), 0)
+        self.run_async(check())
+
     def test_reply_gateway_is_private(self):
         for role in ('anon','authenticated'):
             for name in ('assistant_client','assistant_client_before_replies'):
